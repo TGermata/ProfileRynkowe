@@ -313,6 +313,12 @@ public sealed record AppSettings
     /// <summary>Linia HalfBack – połowa wysokości profilu (włączenie, styl linii, kolor, grubość, krycie).</summary>
     public HalfBackStyle HalfBack { get; init; } = new();
 
+    /// <summary>Linie cen profilu (HIGH / LOW / POC) dodawane z menu podręcznego profilu (kolor, grubość).</summary>
+    public ProfileLevelLinesStyle ProfileLevelLines { get; init; } = new();
+
+    /// <summary>Słabe poziomy (WEAK_HIGH / WEAK_LOW / WEAK_PROFILE) – przełączniki z menu „Wyświetlanie”.</summary>
+    public WeakLevelsSettings WeakLevels { get; init; } = new();
+
     /// <summary>Podświetlenie tła profilu wybranego w tabeli „Parametry profili” (kolor, krycie).</summary>
     public ProfileHighlightStyle SelectedProfileHighlight { get; init; } = new();
 
@@ -717,6 +723,37 @@ public sealed record HalfBackStyle
 
     /// <summary>Krycie linii w procentach (100 = pełny kolor, mniej = bardziej przezroczysta).</summary>
     public int Opacity { get; init; } = 70;
+}
+
+/// <summary>
+/// Linie cen profilu (HIGH / LOW / POC) dodawane z menu podręcznego profilu na wykresie TPO – styl nowych linii.
+/// </summary>
+public sealed record ProfileLevelLinesStyle
+{
+    /// <summary>Kolor linii (#RRGGBB).</summary>
+    public string Color { get; init; } = "#FF5252";
+
+    /// <summary>Grubość linii w pikselach.</summary>
+    public int Thickness { get; init; } = 2;
+
+    /// <summary>Krycie linii poziomów profilu w procentach (100 = pełny kolor).</summary>
+    public int Opacity { get; init; } = 70;
+
+    /// <summary>Krycie linii poziomów zapamiętanych w bazie (słabe poziomy) – rysowanych z opisem na tle.</summary>
+    public int StoredOpacity { get; init; } = 100;
+}
+
+/// <summary>Słabe poziomy cenowe – tryb pracy (progi są w ustawieniach każdego instrumentu).</summary>
+public sealed record WeakLevelsSettings
+{
+    /// <summary>
+    /// Automatyczne wykrywanie: po zakończeniu sesji kasowej jej słabe poziomy trafiają do bazy i na wykres.
+    /// Wyłączone (domyślnie) – tylko ręcznie: menu profilu albo „Analiza wstecz”.
+    /// </summary>
+    public bool AutoDetect { get; init; }
+
+    /// <summary>Gdy poziom zostanie przecięty (unieważniony), jego linia znika z wykresu.</summary>
+    public bool AutoRemoveLines { get; init; }
 }
 
 /// <summary>Podświetlenie tła profilu wybranego w tabeli „Parametry profili”.</summary>

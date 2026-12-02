@@ -19,12 +19,14 @@ public partial class MainWindow : Window
 
         // Akcje z wykresu przekazujemy do modelu widoku (okna dialogowe otwieramy tutaj, bo to część widoku).
         Chart.AddLineRequested += price => EditLine(_viewModel.CreateLineTemplate(price), isNew: true);
+        Chart.AddProfileLinesRequested += _viewModel.AddProfileLines;
         Chart.AddAlertRequested += price => EditLine(_viewModel.CreateAlertTemplate(price), isNew: true);
         Chart.ConvertToAlertRequested += line => EditLine(_viewModel.ToAlert(line), isNew: false);
         Chart.RearmAlertRequested += _viewModel.RearmAlert;
         Chart.ToggleAlertRequested += _viewModel.ToggleAlert;
         Chart.EditLineRequested += line => EditLine(line, isNew: false);
         Chart.DeleteLineRequested += _viewModel.DeleteLine;
+        Chart.DeleteAllLinesRequested += ConfirmDeleteAllLines;
         Chart.LineMoved += _viewModel.MoveLine;
         Chart.LineCopied += _viewModel.AddLine;
         Chart.SplitRequested += _viewModel.SplitProfile;
@@ -102,6 +104,54 @@ public partial class MainWindow : Window
 
     private ProfileStatsWindow? _profileStatsWindow;
 
+    /// <summary>Menu wykresu „Usuń wszystkie poziomy cenowe” – najpierw pytanie, czy na pewno.</summary>
+    private void ConfirmDeleteAllLines()
+    {
+        var lines = _viewModel.Lines;
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        var alerts = lines.Count(l => l.IsAlert);
+        var answer = MessageBox.Show(this,
+            $"Czy na pewno chcesz usunąć wszystkie poziomy cenowe {_viewModel.Settings.InstrumentSymbol}?\n\n" +
+            $"Linie: {lines.Count - alerts}, poziomy alarmowe: {alerts}.\n\n" +
+            "Usunięcie można cofnąć klawiszami Ctrl+Z.",
+            "Usuwanie poziomów cenowych", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+        if (answer == MessageBoxResult.Yes)
+        {
+            _viewModel.DeleteAllLines();
+        }
+    }
+
+    /// <summary>„Analiza wstecz” słabych poziomów (menu „Wyświetlanie”).</summary>
+    private void OnWeakLevelsBackClick(object sender, RoutedEventArgs e)
+    {
+        var summary = _viewModel.AnalyzeWeakLevelsBack();
+        MessageBox.Show(this, summary, "Słabe poziomy – analiza wstecz", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    /// <summary>Symulacja: dopisanie linii i słabych poziomów sesji na żywo.</summary>
+    private void OnCopyLiveLevelsClick(object sender, RoutedEventArgs e) =>
+        MessageBox.Show(this, _viewModel.CopyLiveLevelsToSimulation(), "Symulacja – kopiowanie z sesji na żywo",
+            MessageBoxButton.OK, MessageBoxImage.Information);
+
+    /// <summary>Symulacja: usunięcie wszystkich linii i słabych poziomów – po potwierdzeniu.</summary>
+    private void OnClearSimulationLevelsClick(object sender, RoutedEventArgs e)
+    {
+        var answer = MessageBox.Show(this,
+            $"Czy na pewno chcesz usunąć z symulacji wszystkie linie i słabe poziomy {_viewModel.Settings.InstrumentSymbol}?\n\n" +
+            "Sesja na żywo pozostanie bez zmian. Linie można przywrócić klawiszami Ctrl+Z; " +
+            "słabe poziomy symulacji wykryje ponownie „Analiza wstecz”.",
+            "Symulacja – czyszczenie", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+        if (answer == MessageBoxResult.Yes)
+        {
+            MessageBox.Show(this, _viewModel.ClearSimulationLevels(), "Symulacja – czyszczenie",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
     /// <summary>✕ na karcie „Otwarcie”.</summary>
     private void OnCloseOpeningCardClick(object sender, RoutedEventArgs e) => _viewModel.CloseOpeningCard();
 
@@ -127,12 +177,19 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>F1 – pomoc.</summary>
+    /// <summary>F1 – pomoc; Ctrl+Z – cofnięcie ostatniej operacji na liniach (w polu tekstowym Ctrl+Z cofa pisanie).</summary>
     private void OnWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == System.Windows.Input.Key.F1)
         {
             HelpWindow.ShowHelp(this);
+            e.Handled = true;
+        }
+        else if (e.Key == System.Windows.Input.Key.Z
+                 && System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control
+                 && System.Windows.Input.Keyboard.FocusedElement is not System.Windows.Controls.Primitives.TextBoxBase)
+        {
+            _viewModel.UndoLines();
             e.Handled = true;
         }
     }

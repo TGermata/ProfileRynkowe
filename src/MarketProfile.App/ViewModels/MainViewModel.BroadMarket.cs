@@ -549,7 +549,7 @@ public sealed partial class MainViewModel
                 : DateTimeOffset.UtcNow - _broadLiveStartedAt < TimeSpan.FromSeconds(30)
                     ? $"{market} – czekam na dane {symbol} z IB"
                     : $"{market} – brak danych {symbol} z IB (TWS API ich nie przysyła – sprawdź subskrypcję danych)";
-        return AdvanceDeclineView.Empty with { Detail = text };
+        return AdvanceDeclineView.Empty with { Detail = WithRetryNote(text, symbol) };
     }
 
     /// <summary>Stan notowań indeksu: czy przychodzą, na żywo czy z opóźnieniem.</summary>
@@ -593,6 +593,7 @@ public sealed partial class MainViewModel
             status = feeds.LastIndexTickAt is { } last
                 ? $"{broad.Symbol}: brak nowych notowań od {TimeZoneInfo.ConvertTime(last, broad.TimeZone):HH:mm}"
                 : $"{broad.Symbol}: brak notowań z IB (ani na żywo, ani opóźnionych) – bieżąca świeca odświeżana z IB co kilka minut";
+            status = WithRetryNote(status, broad.Symbol);
         }
 
         BroadDataLive = live;
@@ -605,6 +606,10 @@ public sealed partial class MainViewModel
             }
         }
     }
+
+    /// <summary>Dopisuje do opisu wskaźnika stan automatycznego ponownego łączenia (jeśli trwa).</summary>
+    private string WithRetryNote(string text, string symbol) =>
+        _broadFeeds?.RetryNote(symbol) is { } note ? $"{text} · {note}" : text;
 
     private void UpdateNyseBreath()
     {
@@ -619,7 +624,7 @@ public sealed partial class MainViewModel
             NyseBreathValue = null;
             NyseBreathDetail = _broadFeeds is null
                 ? "NYSE – brak danych (połącz się z IB w trybie „Na żywo”)"
-                : "NYSE – czekam na dane VOL-NYSE z IB";
+                : WithRetryNote("NYSE – czekam na dane VOL-NYSE z IB", BroadMarketLiveFeeds.NyseVolumeIndex.Symbol);
             return;
         }
 

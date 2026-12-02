@@ -226,9 +226,8 @@ public sealed partial class MainViewModel
 
     private void ReplaceAlert(Guid id, Func<PriceAlert, PriceAlert> change)
     {
-        Lines = Lines.Select(l => l.Id == id && l.Alert is { } a ? l with { Alert = change(a) } : l).ToList();
         _alertMonitor.Rearm(id);
-        SaveDrawings();
+        ChangeLines(Lines.Select(l => l.Id == id && l.Alert is { } a ? l with { Alert = change(a) } : l).ToList());
     }
 
     /// <summary>Po edycji poziomu (cena / ustawienia) alarm jest uzbrojony od nowa.</summary>

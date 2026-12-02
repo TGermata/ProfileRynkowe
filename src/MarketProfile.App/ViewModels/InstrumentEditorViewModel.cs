@@ -65,6 +65,11 @@ public sealed class InstrumentEditorViewModel : ObservableObject
 
     public string ReferencePrice { get; set; } = string.Empty;
 
+    // --- Progi słabych poziomów (WEAK_HIGH / WEAK_LOW / WEAK_PROFILE) – w wierszach TPO ---
+    public string WeakExtremeRows { get; set; } = string.Empty;
+    public string WeakProfileRows { get; set; } = string.Empty;
+    public string WeakCrossRows { get; set; } = string.Empty;
+
     /// <summary>Czy pobierać w tle historię tego instrumentu do bazy.</summary>
     public bool DownloadData { get; set; }
 
@@ -91,6 +96,9 @@ public sealed class InstrumentEditorViewModel : ObservableObject
         CmeProductId = i.CmeProductId > 0 ? i.CmeProductId.ToString(CultureInfo.InvariantCulture) : string.Empty;
         ReferencePrice = i.ReferencePrice.ToString(CultureInfo.InvariantCulture);
         DownloadData = i.DownloadData;
+        WeakExtremeRows = i.WeakExtremeRows.ToString(CultureInfo.InvariantCulture);
+        WeakProfileRows = i.WeakProfileRows.ToString(CultureInfo.InvariantCulture);
+        WeakCrossRows = i.WeakCrossRows.ToString(CultureInfo.InvariantCulture);
         OnPropertyChanged(string.Empty); // odśwież wszystkie pola w oknie
     }
 
@@ -187,6 +195,13 @@ public sealed class InstrumentEditorViewModel : ObservableObject
             return $"{name}: cena odniesienia (dla generatora) musi być liczbą większą od 0.";
         }
 
+        if (!SettingsViewModel.TryParseInt(WeakExtremeRows, 1, 50, out var weakExtremeRows) ||
+            !SettingsViewModel.TryParseInt(WeakProfileRows, 1, 50, out var weakProfileRows) ||
+            !SettingsViewModel.TryParseInt(WeakCrossRows, 1, 50, out var weakCrossRows))
+        {
+            return $"{name}: progi słabych poziomów (WEAK) podaj w wierszach TPO – liczby od 1 do 50.";
+        }
+
         instrument = new Instrument
         {
             Symbol = Symbol.Trim().ToUpperInvariant(),
@@ -209,6 +224,9 @@ public sealed class InstrumentEditorViewModel : ObservableObject
             CmeProductId = cmeProductId,
             ReferencePrice = refPrice,
             DownloadData = DownloadData,
+            WeakExtremeRows = weakExtremeRows,
+            WeakProfileRows = weakProfileRows,
+            WeakCrossRows = weakCrossRows,
         };
         return null;
     }

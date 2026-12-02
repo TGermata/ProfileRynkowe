@@ -97,6 +97,7 @@ public sealed class SettingsViewModel : ObservableObject
 
         // Linia HalfBack (połowa wysokości profilu).
         LoadHalfBack(settings.HalfBack);
+        LoadProfileLines(settings.ProfileLevelLines);
         LoadHighlight(settings.SelectedProfileHighlight);
 
         // Zegar bieżącego okresu TPO.
@@ -510,6 +511,20 @@ public sealed class SettingsViewModel : ObservableObject
         new(LineStyle.Dashed, "Kreskowana"),
         new(LineStyle.Dotted, "Kropkowana"),
     ];
+
+    // --- Linie cen profilu (HIGH / LOW / POC) z menu podręcznego profilu ---
+    public string ProfileLinesColor { get; set; } = string.Empty;
+    public string ProfileLinesThickness { get; set; } = string.Empty;
+    public string ProfileLinesOpacity { get; set; } = string.Empty;
+    public string ProfileLinesStoredOpacity { get; set; } = string.Empty;
+
+    private void LoadProfileLines(ProfileLevelLinesStyle lines)
+    {
+        ProfileLinesColor = lines.Color;
+        ProfileLinesThickness = ToText(lines.Thickness);
+        ProfileLinesOpacity = ToText(lines.Opacity);
+        ProfileLinesStoredOpacity = ToText(lines.StoredOpacity);
+    }
 
     // --- Podświetlenie profilu wybranego w tabeli parametrów ---
     public string HighlightColor { get; set; } = string.Empty;
@@ -1542,6 +1557,22 @@ public sealed class SettingsViewModel : ObservableObject
             return Fail("HalfBack: grubość podaj w pikselach od 1 do 10.");
         }
 
+        if (!ColorUtil.TryParse(ProfileLinesColor, out _))
+        {
+            return Fail("Linie cen profilu: kolor podaj w formacie #RRGGBB.");
+        }
+
+        if (!TryParseInt(ProfileLinesThickness, 1, 10, out var profileLinesThickness))
+        {
+            return Fail("Linie cen profilu: grubość podaj w pikselach od 1 do 10.");
+        }
+
+        if (!TryParseInt(ProfileLinesOpacity, 5, 100, out var profileLinesOpacity) ||
+            !TryParseInt(ProfileLinesStoredOpacity, 5, 100, out var profileLinesStoredOpacity))
+        {
+            return Fail("Linie cen profilu: krycie podaj w procentach od 5 do 100.");
+        }
+
         if (!ColorUtil.TryParse(HighlightColor, out _))
         {
             return Fail("Podświetlenie wybranego profilu: kolor podaj w formacie #RRGGBB.");
@@ -1773,6 +1804,13 @@ public sealed class SettingsViewModel : ObservableObject
                 Thickness = halfBackThickness,
                 Opacity = halfBackOpacity,
             },
+            ProfileLevelLines = new ProfileLevelLinesStyle
+            {
+                Color = ProfileLinesColor.Trim().ToUpperInvariant(),
+                Thickness = profileLinesThickness,
+                Opacity = profileLinesOpacity,
+                StoredOpacity = profileLinesStoredOpacity,
+            },
             ShowInitialBalance = ShowInitialBalance,
             ShowPoc = ShowPoc,
             InitialBalancePeriods = ibPeriods,
@@ -1827,6 +1865,7 @@ public sealed class SettingsViewModel : ObservableObject
         MidlineThickness = ToText(midline.Thickness);
         MidlineOpacity = ToText(midline.Opacity);
         LoadHalfBack(new HalfBackStyle());
+        LoadProfileLines(new ProfileLevelLinesStyle());
         LoadHighlight(new ProfileHighlightStyle());
         LoadTimer(new PeriodTimerStyle());
         LoadArrows(new ProfileArrowsStyle());

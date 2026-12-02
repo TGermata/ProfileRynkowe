@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using MarketProfile.App.Infrastructure;
 using MarketProfile.App.Settings;
 using MarketProfile.App.ViewModels;
 using MarketProfile.Core;
@@ -192,6 +193,32 @@ public sealed partial class ProfileChartControl : FrameworkElement
         set => SetValue(FlashingAlertsProperty, value);
     }
 
+    /// <summary>Linie poziomów zapamiętanych w bazie (identyfikatory) – rysowane wyróżnione: opis na tle.</summary>
+    public static readonly DependencyProperty StoredLevelLinesProperty = DependencyProperty.Register(
+        nameof(StoredLevelLines), typeof(IReadOnlySet<Guid>), typeof(ProfileChartControl),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public IReadOnlySet<Guid>? StoredLevelLines
+    {
+        get => (IReadOnlySet<Guid>?)GetValue(StoredLevelLinesProperty);
+        set => SetValue(StoredLevelLinesProperty, value);
+    }
+
+    /// <summary>Linie ukryte (poziomy, które w cofniętej symulacji jeszcze nie wystąpiły) – nie są rysowane ani klikalne.</summary>
+    public static readonly DependencyProperty HiddenLevelLinesProperty = DependencyProperty.Register(
+        nameof(HiddenLevelLines), typeof(IReadOnlySet<Guid>), typeof(ProfileChartControl),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public IReadOnlySet<Guid>? HiddenLevelLines
+    {
+        get => (IReadOnlySet<Guid>?)GetValue(HiddenLevelLinesProperty);
+        set => SetValue(HiddenLevelLinesProperty, value);
+    }
+
+    /// <summary>Opis linii poziomu profilu z menu profilu / słabych poziomów, np. POC_02:12:26, WEAK_HIGH_30:11:26.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(HIGH|LOW|POC|HB|WEAK_HIGH|WEAK_LOW|WEAK_PROFILE)_\d\d:\d\d:\d\d$")]
+    private static partial System.Text.RegularExpressions.Regex ProfileLevelLabel();
+
     // Miganie poziomów alarmowych: zegar działa tylko, gdy któryś poziom miga.
     private System.Windows.Threading.DispatcherTimer? _alertFlashTimer;
     private bool _alertFlashOn = true;
@@ -262,11 +289,23 @@ public sealed partial class ProfileChartControl : FrameworkElement
     /// <summary>Użytkownik chce dodać linię na podanej cenie.</summary>
     public event Action<decimal>? AddLineRequested;
 
+    /// <summary>
+    /// Użytkownik chce dodać linie cen profilu (menu podręczne profilu): profil oraz które poziomy.
+    /// </summary>
+    public event Action<ProfileSnapshot, ProfileLineLevels>? AddProfileLinesRequested;
+
+    // Wybór linii cen profilu w menu podręcznym – zapamiętany do końca działania aplikacji
+    // (domyślnie HIGH, LOW i POC; HalfBack wyłączony).
+    private ProfileLineLevels _profileLines = ProfileLineLevels.High | ProfileLineLevels.Low | ProfileLineLevels.Poc;
+
     /// <summary>Użytkownik chce edytować linię.</summary>
     public event Action<PriceLine>? EditLineRequested;
 
     /// <summary>Użytkownik chce usunąć linię.</summary>
     public event Action<PriceLine>? DeleteLineRequested;
+
+    /// <summary>Użytkownik chce usunąć wszystkie linie i poziomy alarmowe (okno potwierdzenia otwiera okno główne).</summary>
+    public event Action? DeleteAllLinesRequested;
 
     /// <summary>Użytkownik przeciągnął linię na nową cenę.</summary>
     public event Action<PriceLine, decimal>? LineMoved;
@@ -1440,7 +1479,13 @@ public sealed partial class ProfileChartControl : FrameworkElement
                 continue;
             }
 
-            var brush = CreateBrush(line.Color);
+            // Poziom zapamiętany w bazie – własne krycie i opis na tle; linia poziomu profilu – krycie z ustawień.
+            var stored = StoredLevelLines?.Contains(line.Id) == true;
+            var brush = stored
+                ? ColorUtil.ToBrush(line.Color, Appearance.StoredLevelOpacity)
+                : ProfileLevelLabel().IsMatch(line.Label)
+                    ? ColorUtil.ToBrush(line.Color, Appearance.ProfileLineOpacity)
+                    : CreateBrush(line.Color);
             dc.DrawLine(CreatePen(brush, line.Thickness, line.Style), new Point(0, y), new Point(chartRight, y));
 
             // Opis linii – nad linią, przy lewej albo prawej krawędzi wykresu (wg ustawienia linii).
@@ -1448,12 +1493,23 @@ public sealed partial class ProfileChartControl : FrameworkElement
             var labelText = (line.IsLocked ? "🔒 " : string.Empty) + line.Label;
             if (!string.IsNullOrWhiteSpace(labelText))
             {
-                var label = CreateText(labelText, 11, brush, SymbolTypeface);
+                var label = CreateText(labelText, 11, stored ? LabelTextBrushOn(line.Color) : brush, SymbolTypeface);
                 var labelX = line.LabelPosition == LabelPosition.Left ? 8 : chartRight - label.Width - 8;
-                dc.DrawText(label, new Point(labelX, y - label.Height - line.Thickness / 2 - 1));
+                var labelY = y - label.Height - line.Thickness / 2 - 1;
+                if (stored)
+                {
+                    labelY -= 1; // miejsce na tło nad linią
+                    dc.DrawRoundedRectangle(brush, null, new Rect(labelX - 4, labelY - 1, label.Width + 8, label.Height + 2), 3, 3);
+                }
+
+                dc.DrawText(label, new Point(labelX, labelY));
             }
         }
     }
+
+    /// <summary>Kolor tekstu czytelny na tle w kolorze linii: czarny na jasnym, biały na ciemnym.</summary>
+    private static Brush LabelTextBrushOn(string color) =>
+        ColorUtil.TryParse(color, out var c) && 0.299 * c.R + 0.587 * c.G + 0.114 * c.B > 150 ? Brushes.Black : Brushes.White;
 
     /// <summary>Wzór poziomu alarmowego: kreska-kropka (inny niż style zwykłych linii).</summary>
     private static readonly DashStyle AlertDash = Frozen(new DashStyle([6, 2, 1, 2], 0));
@@ -1652,8 +1708,15 @@ public sealed partial class ProfileChartControl : FrameworkElement
     /// <summary>Linie do narysowania: linie użytkownika i ewentualny podgląd kopii.</summary>
     private IEnumerable<PriceLine> DrawnLines()
     {
-        var lines = Lines ?? [];
+        var lines = VisibleLines();
         return CopyPreview is { } copy ? [.. lines, copy] : lines;
+    }
+
+    /// <summary>Linie bez ukrytych (poziomy, które w cofniętej symulacji jeszcze nie wystąpiły).</summary>
+    private IReadOnlyList<PriceLine> VisibleLines()
+    {
+        var lines = Lines ?? [];
+        return HiddenLevelLines is { Count: > 0 } hidden ? [.. lines.Where(l => !hidden.Contains(l.Id))] : lines;
     }
 
     // =====================================================================
@@ -1668,7 +1731,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
             return null;
         }
 
-        return (Lines ?? [])
+        return VisibleLines()
             .Select(l => (Line: l, Distance: Math.Abs(PriceToY(l.Price) - point.Y)))
             .Where(x => x.Distance <= Math.Max(LineHitTolerance, x.Line.Thickness / 2 + 2))
             .OrderBy(x => x.Distance)
@@ -1882,6 +1945,9 @@ public sealed partial class ProfileChartControl : FrameworkElement
                 menu.Items.Add(CreateMenuItem(column.IsExpanded ? "Zwiń profil" : "Rozwiń profil (Split)",
                     () => ToggleExpandRequested?.Invoke(column.Profile)));
 
+                // Linie cen profilu: HIGH / LOW / POC – wybór checkboxami, dodanie jednym poleceniem.
+                AddProfileLinesSection(menu, column.Profile);
+
                 // Symulacja: start od początku tego profilu albo od klikniętego słupka (litery TPO).
                 if (SimulationMenu)
                 {
@@ -1905,6 +1971,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
                 menu.Items.Add(new Separator());
                 menu.Items.Add(CreateMenuItem("🔒 Zablokuj wszystkie linie", () => LockAllRequested?.Invoke(true)));
                 menu.Items.Add(CreateMenuItem("🔓 Odblokuj wszystkie linie", () => LockAllRequested?.Invoke(false)));
+                menu.Items.Add(CreateMenuItem($"🗑 Usuń wszystkie poziomy cenowe ({Lines.Count})…", () => DeleteAllLinesRequested?.Invoke()));
             }
         }
 
@@ -2124,6 +2191,50 @@ public sealed partial class ProfileChartControl : FrameworkElement
     // =====================================================================
     // Pomocnicze
     // =====================================================================
+
+    /// <summary>
+    /// Sekcja menu podręcznego profilu „Linie cen profilu”: checkboxy HIGH / LOW / POC (kliknięcie nie zamyka menu)
+    /// i polecenie dodania zaznaczonych linii.
+    /// </summary>
+    private void AddProfileLinesSection(ContextMenu menu, ProfileSnapshot profile)
+    {
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem
+        {
+            Header = $"Linie cen profilu {profile.TradingDate:dd':'MM':'yy}",
+            IsEnabled = false,
+            FontWeight = FontWeights.SemiBold,
+        });
+
+        var add = CreateMenuItem("➕ Dodaj zaznaczone linie",
+            () => AddProfileLinesRequested?.Invoke(profile, _profileLines));
+
+        void UpdateAdd() => add.IsEnabled = _profileLines != ProfileLineLevels.None;
+
+        MenuItem Check(ProfileLineLevels level, string name, decimal price)
+        {
+            var item = new MenuItem
+            {
+                Header = $"{name}  {FormatPrice(price)}",
+                IsCheckable = true,
+                IsChecked = _profileLines.HasFlag(level),
+                StaysOpenOnClick = true,
+            };
+            item.Click += (_, _) =>
+            {
+                _profileLines = item.IsChecked ? _profileLines | level : _profileLines & ~level;
+                UpdateAdd();
+            };
+            return item;
+        }
+
+        menu.Items.Add(Check(ProfileLineLevels.High, "HIGH", profile.High));
+        menu.Items.Add(Check(ProfileLineLevels.Low, "LOW", profile.Low));
+        menu.Items.Add(Check(ProfileLineLevels.Poc, "POC", profile.Poc));
+        menu.Items.Add(Check(ProfileLineLevels.Halfback, "HB (HalfBack)", ProfileLineLevelsExtensions.Halfback(profile)));
+        UpdateAdd();
+        menu.Items.Add(add);
+    }
 
     private static MenuItem CreateMenuItem(string header, Action action)
     {

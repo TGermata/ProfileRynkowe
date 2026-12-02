@@ -21,7 +21,7 @@ namespace MarketProfile.DataFeed.IB;
 /// Klasa korzysta z typów biblioteki TWS API – przed jej użyciem trzeba wywołać <see cref="IbApiLoader.Use"/>.
 /// Aplikacja niczego nie kupuje ani nie sprzedaje – używane są wyłącznie zapytania o dane.
 /// </summary>
-public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskSource, IMarketDataKindSource
+public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskSource, IMarketDataKindSource, IGapBarsSource
 {
     // Identyfikatory zapytań.
     private const int ContractRequestId = 1;
@@ -106,6 +106,10 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     // subskrypcja strażnika): IB nie przysyła ponownie transakcji z przerwy – pobieramy je z historii ticków.
     private DateTimeOffset? _lastLiveTradeAt;   // czas ostatniej transakcji na żywo (tick-by-tick, wątek czytnika)
     private decimal _lastLiveTradePrice;
+
+    // Ostatnia sekunda, do której dane są kompletne (transakcje na żywo albo uzupełnione z historii) – od niej liczy się
+    // luka. Chronione blokadą _gapFillLock (czytane z wątku czytnika i strażnika).
+    private DateTimeOffset? _coveredUntil;
     private readonly SemaphoreSlim _ticksGate = new(1, 1);   // jedno zapytanie reqHistoricalTicks naraz
     private readonly Lock _gapFillLock = new();
     private Task _gapFill = Task.CompletedTask;              // kolejne luki uzupełniane po kolei
@@ -116,8 +120,26 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     /// </summary>
     public static readonly TimeSpan GapFillThreshold = TimeSpan.FromSeconds(30);
 
-    /// <summary>Najwięcej stron (po ok. 1000 transakcji) pobieranych przy uzupełnianiu jednej luki.</summary>
+    /// <summary>
+    /// Najwięcej stron (po ok. 1000 transakcji) pobieranych przy uzupełnianiu jednej luki – przy obrotach ES w sesji
+    /// kasowej to ok. pół godziny. Resztę dłuższej luki uzupełniają świece 1-min (<see cref="GapBarsReceived"/>).
+    /// </summary>
     private const int MaxGapFillPages = 60;
+
+    /// <summary>Najwięcej stron ticków dla końcówki luki (minuta, w której wróciły dane na żywo).</summary>
+    private const int MaxGapTailPages = 5;
+
+    // Sprawdzanie dostępu do danych, gdy notowania na żywo nie płyną (sonda: jedna strona historii ticków).
+    /// <summary>Co ile sprawdzamy dostęp do danych, gdy go nie ma.</summary>
+    public static readonly TimeSpan DataAccessProbeInterval = TimeSpan.FromSeconds(60);
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(15);
+    private long _noAccessSinceTicks;            // od kiedy brak dostępu do danych (UTC ticks; 0 – dostęp jest)
+    private DateTimeOffset _nextProbeAt;         // najbliższe sprawdzenie w trybie „brak dostępu”
+    private volatile bool _probeNow;             // TWS zgłosił powrót łączności / farmy danych – sprawdzić od razu
+    private volatile bool _ibLinkDown;           // TWS zgłosił 1100 (brak łączności z IBKR), jeszcze bez 1101/1102
+
+    // Jedno zapytanie o świece 1-min naraz (historia przy starcie, doczytywanie starszej, uzupełnianie luki).
+    private readonly SemaphoreSlim _historyGate = new(1, 1);
 
     public IbDataFeed(IbConnectionSettings settings)
     {
@@ -135,6 +157,9 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     public string? ContractExpiry => _contract?.LastTradeDateOrContractMonth;
 
     public event EventHandler<Tick>? TickReceived;
+
+    /// <inheritdoc />
+    public event EventHandler<IReadOnlyList<Bar>>? GapBarsReceived;
 
     /// <summary>
     /// Ostrzeżenie o niezgodności ticka instrumentu w ustawieniach z tickiem kontraktu w IB (null = zgodne).
@@ -335,6 +360,7 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
         var remaining = totalDays;
         var endText = end is { } e ? e.UtcDateTime.ToString("yyyyMMdd-HH:mm:ss", CultureInfo.InvariantCulture) : string.Empty;
         var part = 0;
+        string? lastError = null;
 
         while (remaining > 0)
         {
@@ -342,9 +368,10 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
             part++;
             Status($"IB: pobieranie historii – część {part} ({days} dni, świece 1 min, łącznie {totalDays} dni)...");
 
-            var chunk = await RequestHistoryChunkAsync(contract, endText, days, cancellationToken);
+            var (chunk, error) = await RequestHistoryChunkAsync(contract, endText, days, cancellationToken);
             if (chunk is null)
             {
+                lastError = error;
                 break; // błąd lub brak uprawnień – zostajemy przy tym, co już pobrano
             }
 
@@ -362,10 +389,10 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
             endText = chunk.Min(b => b.Time).UtcDateTime.ToString("yyyyMMdd-HH:mm:ss", CultureInfo.InvariantCulture);
         }
 
-        if (collected.Count == 0 && _historyError is not null)
+        if (collected.Count == 0 && lastError is not null)
         {
             // Bez uprawnień IB może odmówić historii – nie przerywamy pracy.
-            Status($"IB: brak danych historycznych ({_historyError}) – profile budowane od bieżącej chwili");
+            Status($"IB: brak danych historycznych ({lastError}) – profile budowane od bieżącej chwili");
             return [];
         }
 
@@ -390,9 +417,24 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
 
     /// <summary>
     /// Jedno zapytanie o świece 1-minutowe z <paramref name="days"/> dni kończących się w <paramref name="end"/>
-    /// (pusty tekst = teraz). Zwraca null przy błędzie.
+    /// (pusty tekst = teraz). Przy błędzie – Bars = null i opis błędu. Jedno takie zapytanie naraz (wspólne pola odpowiedzi).
     /// </summary>
-    private async Task<List<Bar>?> RequestHistoryChunkAsync(Contract contract, string end, int days, CancellationToken cancellationToken)
+    private async Task<(List<Bar>? Bars, string? Error)> RequestHistoryChunkAsync(Contract contract, string end, int days,
+        CancellationToken cancellationToken)
+    {
+        await _historyGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var bars = await RequestHistoryChunkCoreAsync(contract, end, days, cancellationToken).ConfigureAwait(false);
+            return (bars, _historyError);
+        }
+        finally
+        {
+            _historyGate.Release();
+        }
+    }
+
+    private async Task<List<Bar>?> RequestHistoryChunkCoreAsync(Contract contract, string end, int days, CancellationToken cancellationToken)
     {
         _historyBars.Clear();
         _historyError = null;
@@ -595,6 +637,9 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     /// <summary>
     /// Co 5 s sprawdza, czy dane płyną. Brak pierwszego notowania przez 15 s od subskrypcji
     /// albo brak jakichkolwiek notowań przez 60 s → ponowna subskrypcja.
+    /// Transakcje tick-by-tick: zanim ponowimy subskrypcję, sprawdzamy w historii IB, czy jest dostęp do danych
+    /// (<see cref="ProbeDataAccessAsync"/>). Bez dostępu (np. TWS stracił łączność z IBKR) sprawdzamy co
+    /// <see cref="DataAccessProbeInterval"/>, a po jego powrocie od razu uzupełniamy przerwę.
     /// </summary>
     private async Task WatchdogAsync(CancellationToken token)
     {
@@ -616,6 +661,20 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
                 var baseLimit = _hasData ? 60 : 15;
                 var limit = TimeSpan.FromSeconds(Math.Min(600, baseLimit << Math.Min(_silentResubscribes, 6)));
 
+                if (CanProbeDataAccess)
+                {
+                    var noAccess = Interlocked.Read(ref _noAccessSinceTicks) > 0;
+                    var due = _probeNow || (noAccess ? now >= _nextProbeAt : silentFor > limit);
+                    if (due)
+                    {
+                        _probeNow = false;
+                        await ProbeDataAccessAsync(silentFor, token).ConfigureAwait(false);
+                        _nextProbeAt = DateTimeOffset.UtcNow + DataAccessProbeInterval;
+                    }
+
+                    continue;
+                }
+
                 if (silentFor > limit)
                 {
                     Status($"IB: brak notowań od {silentFor.TotalSeconds:0} s – ponawiam subskrypcję danych");
@@ -629,6 +688,134 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
         {
             // Zatrzymanie strumienia.
         }
+    }
+
+    /// <summary>Sonda dostępu do danych – tylko dla transakcji tick-by-tick, gdy już przyszła choć jedna.</summary>
+    private bool CanProbeDataAccess
+    {
+        get
+        {
+            if (!UseTickByTick || !_liveStarted || _disconnecting)
+            {
+                return false;
+            }
+
+            lock (_gapFillLock)
+            {
+                return _coveredUntil is not null;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Sprawdza dostęp do danych: jedna strona historii transakcji od ostatniej kompletnej sekundy.
+    ///  - błąd / brak odpowiedzi → brak dostępu (komunikat raz; subskrypcji nie ponawiamy – nic by nie dała),
+    ///  - nowsze transakcje → dostęp jest, a strumień na żywo milczy: ponowna subskrypcja i uzupełnienie przerwy,
+    ///  - pusto → dostęp jest, rynek spokojny / zamknięty: zwykłe ponowienie subskrypcji.
+    /// </summary>
+    private async Task ProbeDataAccessAsync(TimeSpan silentFor, CancellationToken token)
+    {
+        DateTimeOffset from;
+        lock (_gapFillLock)
+        {
+            if (_coveredUntil is not { } covered)
+            {
+                return;
+            }
+
+            from = covered;
+        }
+
+        // Trwa uzupełnianie luki (zajęte zapytania o ticki) – dane i tak są właśnie pobierane; sprawdzimy później.
+        if (!await _ticksGate.WaitAsync(0, token).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        TickPage page;
+        try
+        {
+            var ticks = await RequestTicksAsync(from.AddSeconds(1), end: null, token, ProbeTimeout).ConfigureAwait(false);
+            page = new TickPage(ticks, _ticksError, _ticksPacing);
+        }
+        finally
+        {
+            _ticksGate.Release();
+        }
+
+        if (_disconnecting || token.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var log = $"IB#{_settings.ClientId} {_instrument?.Symbol}".TrimEnd();
+        var sinceTicks = Interlocked.Read(ref _noAccessSinceTicks);
+        var since = sinceTicks > 0 ? new DateTimeOffset(sinceTicks, TimeSpan.Zero) : (DateTimeOffset?)null;
+
+        if (page.Ticks.Any(t => t.Time > from))
+        {
+            // Historia IB ma nowe transakcje, a na żywo nic nie przyszło – ponowna subskrypcja i uzupełnienie przerwy
+            // do bieżącej sekundy (dalej – transakcje na żywo). Jeśli w międzyczasie przyszedł tick na żywo,
+            // przerwę uzupełnia już OnTickByTick.
+            var firstAfter = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            bool fill;
+            decimal lastPrice;
+            lock (_gapFillLock)
+            {
+                fill = _coveredUntil == from;
+                lastPrice = _lastLiveTradePrice;
+                if (fill)
+                {
+                    _coveredUntil = firstAfter.AddSeconds(-1);
+                }
+            }
+
+            Interlocked.Exchange(ref _noAccessSinceTicks, 0);
+            Status(since is { } s
+                ? $"IB: dostęp do danych przywrócony (brak od {LocalTime(s)}) – ponawiam subskrypcję i uzupełniam dane od {LocalTime(from)}"
+                : $"IB: brak notowań na żywo od {silentFor.TotalSeconds:0} s, a historia IB ma nowe transakcje – ponawiam subskrypcję " +
+                  $"i uzupełniam dane od {LocalTime(from)}");
+            Unsubscribe();
+            Subscribe();
+            if (fill)
+            {
+                QueueGapFill(from, lastPrice, firstAfter);
+            }
+
+            return;
+        }
+
+        // Błąd albo TWS wciąż zgłasza brak łączności z IBKR (1100) – wtedy pusta odpowiedź też nie oznacza dostępu.
+        if ((page.Error is not null && !page.PacingViolation) || _ibLinkDown)
+        {
+            if (since is null)
+            {
+                Interlocked.Exchange(ref _noAccessSinceTicks, DateTimeOffset.UtcNow.UtcTicks);
+                Status($"IB: brak dostępu do danych – ostatnie dane {LocalTime(from)} ({page.Error ?? "TWS bez łączności z IBKR"}); " +
+                       $"sprawdzam co {DataAccessProbeInterval.TotalSeconds:0} s");
+            }
+            else
+            {
+                AppLog.Info(log, $"sprawdzenie dostępu do danych: nadal brak (od {LocalTime(since.Value)}; {page.Error ?? "TWS bez łączności z IBKR"})");
+            }
+
+            return;
+        }
+
+        // Dostęp do danych jest, tylko nie było transakcji (rynek spokojny / zamknięty) – zwykłe ponowienie subskrypcji.
+        if (since is { } restored)
+        {
+            Interlocked.Exchange(ref _noAccessSinceTicks, 0);
+            Status($"IB: dostęp do danych przywrócony (brak od {LocalTime(restored)}) – ponawiam subskrypcję danych");
+        }
+        else
+        {
+            Status($"IB: brak notowań od {silentFor.TotalSeconds:0} s (dostęp do danych jest) – ponawiam subskrypcję danych");
+            _silentResubscribes++;
+        }
+
+        Unsubscribe();
+        Subscribe();
     }
 
     public Task DisconnectAsync()
@@ -794,7 +981,8 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     /// Jedno zapytanie reqHistoricalTicks (TRADES) o maks. 1000 transakcji: od <paramref name="start"/> w przód
     /// albo kończących się w <paramref name="end"/> (podaje się dokładnie jedno z nich). Pusta lista = brak danych lub błąd.
     /// </summary>
-    private async Task<List<Tick>> RequestTicksAsync(DateTimeOffset? start, DateTimeOffset? end, CancellationToken cancellationToken)
+    private async Task<List<Tick>> RequestTicksAsync(DateTimeOffset? start, DateTimeOffset? end, CancellationToken cancellationToken,
+        TimeSpan? timeout = null)
     {
         var contract = _requestContract ?? throw new InvalidOperationException("Najpierw wywołaj ConnectAsync.");
         _historicalTicks.Clear();
@@ -811,7 +999,7 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
 
         try
         {
-            await WaitAsync(_ticksDone.Task, TimeSpan.FromSeconds(60), "TWS nie zwrócił ticków", cancellationToken).ConfigureAwait(false);
+            await WaitAsync(_ticksDone.Task, timeout ?? TimeSpan.FromSeconds(60), "TWS nie zwrócił ticków", cancellationToken).ConfigureAwait(false);
         }
         catch (TimeoutException)
         {
@@ -839,6 +1027,12 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
             if (ShouldLogFarmStatus(code, message))
             {
                 AppLog.Status($"IB#{_settings.ClientId} {_instrument?.Symbol}".TrimEnd(), $"IB kod {code}: {message}");
+
+                // Farma danych wróciła po zerwaniu – od razu sprawdzamy dostęp do danych (i uzupełniamy przerwę).
+                if (code is 2104 or 2106)
+                {
+                    _probeNow = true;
+                }
             }
 
             StatusChanged?.Invoke(this, $"IB: {message}");
@@ -910,6 +1104,26 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
 
         // 1101: TWS odzyskał połączenie z serwerami IB, ale subskrypcje danych przepadły – zamawiamy je ponownie.
         // (1100 – utrata połączenia TWS z IB, 1102 – odzyskane z zachowaniem danych: tylko komunikat.)
+        // 1100: od teraz brak dostępu do danych – sprawdzamy go co minutę (strażnik), a nie ponawiamy subskrypcji na ślepo.
+        if (code == 1100)
+        {
+            _ibLinkDown = true;
+            if (Interlocked.CompareExchange(ref _noAccessSinceTicks, DateTimeOffset.UtcNow.UtcTicks, 0) == 0)
+            {
+                _nextProbeAt = DateTimeOffset.UtcNow + DataAccessProbeInterval;
+                if (CanProbeDataAccess)
+                {
+                    Status($"IB: brak dostępu do danych – TWS stracił łączność z serwerami IBKR; " +
+                           $"sprawdzam co {DataAccessProbeInterval.TotalSeconds:0} s");
+                }
+            }
+        }
+        else if (code is 1101 or 1102)
+        {
+            _ibLinkDown = false;
+            _probeNow = true;
+        }
+
         if (code == 1101 && _liveStarted && !_disconnecting)
         {
             Status($"{text} – ponawiam subskrypcję danych");
@@ -960,28 +1174,51 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
         var at = DateTimeOffset.FromUnixTimeSeconds(time);
         MarkDataReceived();
 
-        // Długa przerwa od poprzedniej transakcji – mogła to być przerwa w danych: transakcje z niej z historii IB.
-        if (_lastLiveTradeAt is { } previous && at - previous > GapFillThreshold && !_disconnecting)
+        // Długa przerwa od ostatnich kompletnych danych – mogła to być przerwa w danych: transakcje z niej z historii IB.
+        DateTimeOffset? gapFrom = null;
+        decimal gapPrice;
+        lock (_gapFillLock)
         {
-            QueueGapFill(previous, _lastLiveTradePrice, at);
+            gapPrice = _lastLiveTradePrice;
+            if (_coveredUntil is { } covered && at - covered > GapFillThreshold && !_disconnecting)
+            {
+                gapFrom = covered;
+            }
+
+            if (_coveredUntil is null || at > _coveredUntil)
+            {
+                _coveredUntil = at;
+            }
+
+            if (_lastLiveTradeAt is null || at >= _lastLiveTradeAt)
+            {
+                _lastLiveTradeAt = at;
+                _lastLiveTradePrice = p;
+            }
         }
 
-        if (_lastLiveTradeAt is null || at >= _lastLiveTradeAt)
+        if (gapFrom is { } from)
         {
-            _lastLiveTradeAt = at;
-            _lastLiveTradePrice = p;
+            QueueGapFill(from, gapPrice, at);
+        }
+
+        // Transakcje na żywo znów płyną – koniec przerwy w dostępie do danych.
+        var since = Interlocked.Exchange(ref _noAccessSinceTicks, 0);
+        if (since > 0)
+        {
+            Status($"IB: dostęp do danych przywrócony – notowania znów płyną (brak danych od {LocalTime(new DateTimeOffset(since, TimeSpan.Zero))})");
         }
 
         QuoteReceived?.Invoke(this, p);
         TickReceived?.Invoke(this, new Tick(at, p, Math.Max(1, (long)size), TradeSideClassifier.FromQuote(p, _bid, _ask)));
     }
 
-    /// <summary>Dopisuje lukę (od ostatniej transakcji przed przerwą do pierwszej po niej) do kolejki uzupełniania.</summary>
+    /// <summary>Dopisuje lukę (od ostatniej kompletnej sekundy przed przerwą do pierwszej transakcji po niej) do kolejki uzupełniania.</summary>
     private void QueueGapFill(DateTimeOffset lastBefore, decimal lastPrice, DateTimeOffset firstAfter)
     {
         AppLog.Info($"IB#{_settings.ClientId} {_instrument?.Symbol}".TrimEnd(),
-            $"przerwa między transakcjami {(firstAfter - lastBefore).TotalSeconds:0} s ({lastBefore.ToLocalTime():HH:mm:ss}–" +
-            $"{firstAfter.ToLocalTime():HH:mm:ss}) – sprawdzam w historii IB, czy brakuje transakcji");
+            $"przerwa w transakcjach {(firstAfter - lastBefore).TotalSeconds:0} s ({LocalTime(lastBefore)}–" +
+            $"{LocalTime(firstAfter)}) – sprawdzam w historii IB, czy brakuje transakcji");
         lock (_gapFillLock)
         {
             _gapFill = _gapFill.ContinueWith(_ => FillGapAsync(lastBefore, lastPrice, firstAfter), TaskScheduler.Default).Unwrap();
@@ -992,63 +1229,163 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     /// Pobiera z historii IB transakcje z luki i przekazuje je dalej (<see cref="TickReceived"/>) – profil, wolumen
     /// i zapis w bazie uzupełniają się jak przy zwykłych tickach. Bez sekund brzegowych: transakcje z sekundy ostatniego
     /// ticka przed przerwą i pierwszego po niej już przyszły na żywo. Strona transakcji – reguła ticka od ceny sprzed luki.
+    /// Długa luka (więcej transakcji niż <see cref="MaxGapFillPages"/> stron): ticki do pełnej minuty, środek luki – świece
+    /// 1-min (<see cref="GapBarsReceived"/>, bez strony transakcji), minuta powrotu danych – znów ticki (<see cref="GapFillPlan"/>).
     /// </summary>
     private async Task FillGapAsync(DateTimeOffset lastBefore, decimal lastPrice, DateTimeOffset firstAfter)
     {
         try
         {
-            var collected = new List<Tick>();
-            var start = lastBefore.AddSeconds(1);
-            string? error = null;
-            for (var page = 0; page < MaxGapFillPages && start < firstAfter && !_disconnecting; page++)
-            {
-                var result = await RequestTicksPageAsync(start, end: null, CancellationToken.None).ConfigureAwait(false);
-                if (result.Error is not null && result.Ticks.Count == 0)
-                {
-                    error = result.Error;
-                    break;
-                }
-
-                collected.AddRange(result.Ticks.Where(t => t.Time > lastBefore && t.Time < firstAfter));
-                if (result.Ticks.Count == 0 || result.Ticks[^1].Time >= firstAfter)
-                {
-                    break;
-                }
-
-                start = result.Ticks[^1].Time.AddSeconds(1); // IB podaje ostatnią sekundę strony w całości
-            }
-
+            var (ticks, complete, error) = await FetchGapTicksAsync(lastBefore.AddSeconds(1), lastBefore, firstAfter, MaxGapFillPages)
+                .ConfigureAwait(false);
             if (_disconnecting)
             {
                 return;
             }
 
-            if (collected.Count == 0)
+            // Wszystkie transakcje z luki pobrane (albo nikt nie przyjmuje świec – np. wskaźniki szerokiego rynku).
+            if (complete || GapBarsReceived is null)
             {
-                if (error is not null)
+                if (ticks.Count == 0)
                 {
-                    Status($"IB: uwaga – nie udało się uzupełnić przerwy w danych {Local(lastBefore)}–{Local(firstAfter)} ({error})");
+                    if (error is not null)
+                    {
+                        Status($"IB: uwaga – nie udało się uzupełnić przerwy w danych {LocalTime(lastBefore)}–{LocalTime(firstAfter)} ({error})");
+                    }
+
+                    return; // rynek był spokojny – w przerwie nie było transakcji
                 }
 
-                return; // rynek był spokojny – w przerwie nie było transakcji
+                EmitTicks(ticks, NewRule(lastPrice));
+                Status(complete
+                    ? $"IB: uzupełniono przerwę w danych {LocalTime(lastBefore)}–{LocalTime(firstAfter)} – {ticks.Count} transakcji z historii IB"
+                    : $"IB: uwaga – przerwa w danych {LocalTime(lastBefore)}–{LocalTime(firstAfter)} uzupełniona tylko do " +
+                      $"{LocalTime(ticks[^1].Time)} ({ticks.Count} transakcji{(error is null ? string.Empty : $"; {error}")})");
+                return;
             }
 
-            var rule = new TickRule();
-            rule.Observe(lastPrice);
-            foreach (var tick in collected)
+            // Długa luka: ticki do pełnej minuty + świece 1-min + ticki z minuty powrotu danych.
+            var plan = GapFillPlan.ForIncompleteTicks(lastBefore, firstAfter, ticks.Count > 0 ? ticks[^1].Time : null);
+            ticks = ticks.Where(t => t.Time < plan.TicksBefore).ToList();
+
+            IReadOnlyList<Bar> bars = [];
+            string? barsError = null;
+            if (plan.HasBars)
             {
-                TickReceived?.Invoke(this, tick with { Side = rule.Classify(tick) });
+                (bars, barsError) = await FetchGapBarsAsync(plan.BarsFrom, plan.BarsTo).ConfigureAwait(false);
             }
 
-            Status($"IB: uzupełniono przerwę w danych {Local(lastBefore)}–{Local(firstAfter)} – {collected.Count} transakcji z historii IB");
+            var (tail, tailComplete, tailError) = await FetchGapTicksAsync(plan.TailFrom, lastBefore, firstAfter, MaxGapTailPages)
+                .ConfigureAwait(false);
+            if (_disconnecting)
+            {
+                return;
+            }
+
+            var rule = NewRule(lastPrice);
+            EmitTicks(ticks, rule);
+            if (bars.Count > 0)
+            {
+                GapBarsReceived?.Invoke(this, bars);
+                rule.Observe(bars[^1].Close);
+            }
+
+            EmitTicks(tail, rule);
+
+            var parts = new List<string>();
+            if (ticks.Count > 0)
+            {
+                parts.Add($"transakcje {LocalTime(lastBefore)}–{LocalTime(plan.TicksBefore < firstAfter ? plan.TicksBefore : firstAfter)} ({ticks.Count})");
+            }
+
+            if (plan.HasBars)
+            {
+                parts.Add(barsError is null
+                    ? $"świece 1-min {LocalMinute(plan.BarsFrom)}–{LocalMinute(plan.BarsTo)} ({bars.Count})"
+                    : $"BRAK świec {LocalMinute(plan.BarsFrom)}–{LocalMinute(plan.BarsTo)} ({barsError})");
+            }
+
+            if (tail.Count > 0 || !tailComplete)
+            {
+                parts.Add($"transakcje {LocalTime(plan.TailFrom)}–{LocalTime(firstAfter)} ({tail.Count}" +
+                          (tailComplete ? ")" : $", niepełne{(tailError is null ? string.Empty : $": {tailError}")})"));
+            }
+
+            var ok = barsError is null && tailComplete;
+            Status((ok ? "IB: uzupełniono przerwę w danych " : "IB: uwaga – przerwa w danych uzupełniona częściowo ") +
+                   $"{LocalTime(lastBefore)}–{LocalTime(firstAfter)}: {string.Join(", ", parts)}");
         }
         catch (Exception ex)
         {
             Status($"IB: uwaga – błąd uzupełniania przerwy w danych: {ex.Message}");
         }
-
-        string Local(DateTimeOffset t) => t.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
     }
+
+    private static TickRule NewRule(decimal lastPrice)
+    {
+        var rule = new TickRule();
+        rule.Observe(lastPrice);
+        return rule;
+    }
+
+    /// <summary>Przekazuje transakcje z historii dalej, ze stroną szacowaną regułą ticka.</summary>
+    private void EmitTicks(List<Tick> ticks, TickRule rule)
+    {
+        foreach (var tick in ticks)
+        {
+            TickReceived?.Invoke(this, tick with { Side = rule.Classify(tick) });
+        }
+    }
+
+    /// <summary>
+    /// Transakcje z luki (lastBefore, firstAfter) od <paramref name="start"/>, najwyżej <paramref name="maxPages"/> stron.
+    /// Complete – pobrano wszystkie do końca luki.
+    /// </summary>
+    private async Task<(List<Tick> Ticks, bool Complete, string? Error)> FetchGapTicksAsync(DateTimeOffset start,
+        DateTimeOffset lastBefore, DateTimeOffset firstAfter, int maxPages)
+    {
+        var collected = new List<Tick>();
+        for (var page = 0; page < maxPages && !_disconnecting; page++)
+        {
+            if (start >= firstAfter)
+            {
+                return (collected, true, null);
+            }
+
+            var result = await RequestTicksPageAsync(start, end: null, CancellationToken.None).ConfigureAwait(false);
+            if (result.Error is not null && result.Ticks.Count == 0)
+            {
+                return (collected, false, result.Error);
+            }
+
+            var from = start;
+            collected.AddRange(result.Ticks.Where(t => t.Time >= from && t.Time > lastBefore && t.Time < firstAfter));
+            if (result.Ticks.Count == 0 || result.Ticks[^1].Time >= firstAfter)
+            {
+                return (collected, true, null);
+            }
+
+            start = result.Ticks[^1].Time.AddSeconds(1); // IB podaje ostatnią sekundę strony w całości
+        }
+
+        return (collected, start >= firstAfter, null);
+    }
+
+    /// <summary>Świece 1-min z [from, to) – jedno zapytanie kończące się w <paramref name="to"/>.</summary>
+    private async Task<(IReadOnlyList<Bar> Bars, string? Error)> FetchGapBarsAsync(DateTimeOffset from, DateTimeOffset to)
+    {
+        var contract = _requestContract ?? throw new InvalidOperationException("Najpierw wywołaj ConnectAsync.");
+        var days = Math.Max(1, (int)Math.Ceiling((to - from).TotalDays));
+        var endText = to.UtcDateTime.ToString("yyyyMMdd-HH:mm:ss", CultureInfo.InvariantCulture);
+        var (bars, error) = await RequestHistoryChunkAsync(contract, endText, days, CancellationToken.None).ConfigureAwait(false);
+        return bars is null
+            ? ([], error ?? "błąd zapytania o świece")
+            : (bars.Where(b => b.Time >= from && b.Time < to).OrderBy(b => b.Time).ToList(), null);
+    }
+
+    private static string LocalTime(DateTimeOffset t) => t.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+
+    private static string LocalMinute(DateTimeOffset t) => t.ToLocalTime().ToString("HH:mm", CultureInfo.InvariantCulture);
 
     /// <summary>Notowanie bid/ask tick-by-tick.</summary>
     private void OnTickByTickBidAsk(double bid, double ask)

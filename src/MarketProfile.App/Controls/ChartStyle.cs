@@ -148,6 +148,12 @@ public sealed class ChartStyle
     /// <summary>Pióro linii HalfBack – połowy wysokości profilu (null = linia wyłączona).</summary>
     public Pen? HalfBackPen { get; init; }
 
+    /// <summary>Krycie (%) linii poziomów profilu (HIGH / LOW / POC / HB / WEAK_…).</summary>
+    public int ProfileLineOpacity { get; init; } = 70;
+
+    /// <summary>Krycie (%) linii poziomów zapamiętanych w bazie (rysowanych z opisem na tle).</summary>
+    public int StoredLevelOpacity { get; init; } = 100;
+
     /// <summary>Tło profilu wybranego w tabeli „Parametry profili”.</summary>
     public Brush SelectedProfileBrush { get; init; } = Brushes.Transparent;
 
@@ -277,6 +283,8 @@ public sealed class ChartStyle
             TempoGaugePosition = settings.TempoGaugePosition,
             SplitMidlinePen = midlinePen,
             HalfBackPen = halfBackPen,
+            ProfileLineOpacity = Math.Clamp(settings.ProfileLevelLines.Opacity, 5, 100),
+            StoredLevelOpacity = Math.Clamp(settings.ProfileLevelLines.StoredOpacity, 5, 100),
             SelectedProfileBrush = ColorUtil.ToBrush(settings.SelectedProfileHighlight.Color,
                 Math.Clamp(settings.SelectedProfileHighlight.Opacity, 5, 100)),
             VolumeGap = volume.Gap,

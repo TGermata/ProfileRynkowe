@@ -23,8 +23,11 @@ public sealed record InstrumentDrawings
 /// </summary>
 public static class DrawingsStore
 {
-    private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MarketProfile", "drawings.json");
+    private static readonly string Folder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MarketProfile");
+
+    /// <summary>Rysunki sesji na żywo i – osobno – symulacji (pełne rozdzielenie: zmiany w jednej nie dotykają drugiej).</summary>
+    private static string FilePath(bool simulation) => Path.Combine(Folder, simulation ? "drawings-sim.json" : "drawings.json");
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -34,10 +37,10 @@ public static class DrawingsStore
 
     /// <summary>Wczytuje elementy wszystkich instrumentów (symbol -> elementy).</summary>
     /// <remarks>Uszkodzony plik: kopia zapasowa + komunikat i pusta lista (patrz <see cref="JsonFileStore"/>).</remarks>
-    public static Dictionary<string, InstrumentDrawings> Load() =>
-        JsonFileStore.Read<Dictionary<string, InstrumentDrawings>>(FilePath, JsonOptions) ?? [];
+    public static Dictionary<string, InstrumentDrawings> Load(bool simulation) =>
+        JsonFileStore.Read<Dictionary<string, InstrumentDrawings>>(FilePath(simulation), JsonOptions) ?? [];
 
     /// <summary>Zapisuje elementy wszystkich instrumentów (atomowo; błąd zapisu jest zgłaszany, nie rzucany).</summary>
-    public static void Save(Dictionary<string, InstrumentDrawings> drawings) =>
-        JsonFileStore.Write(FilePath, drawings, JsonOptions);
+    public static void Save(Dictionary<string, InstrumentDrawings> drawings, bool simulation) =>
+        JsonFileStore.Write(FilePath(simulation), drawings, JsonOptions);
 }

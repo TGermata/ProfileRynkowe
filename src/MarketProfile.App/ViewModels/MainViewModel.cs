@@ -30,7 +30,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     // Punkty rozbicia profili i linie cenowe bieżącego instrumentu.
     private readonly ProfileSplits _splits = new();
-    private readonly Dictionary<string, InstrumentDrawings> _drawings;
+    private Dictionary<string, InstrumentDrawings> _drawings;
+
+    /// <summary>Czy <see cref="_drawings"/> to rysunki symulacji (osobny plik) – zapis trafia do pliku tego zestawu.</summary>
+    private bool _drawingsSimulation;
     private IReadOnlyList<PriceLine> _lines = [];
 
     // Wygląd ostatnio dodanej/edytowanej linii – nowa linia dostaje ten sam kolor, grubość i styl.
@@ -67,7 +70,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _settings = SettingsStore.Load();
         StartLog(_settings.EffectiveLogDirectory);
         _appearance = ChartStyle.Create(_settings);
-        _drawings = DrawingsStore.Load();
+        _drawings = DrawingsStore.Load(simulation: false);
         LoadDrawingsForInstrument();
 
         // Po zmianie rozbić przebudowujemy migawki od razu (także gdy dane nie są pobierane).
@@ -95,6 +98,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             OnBroadTimer();
             OnSectorTimer();
             CheckPriceAlerts();
+            UpdateWeakLevels();
         };
 
         RefreshTickDownloadText();
@@ -155,7 +159,13 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     public IReadOnlyList<PriceLine> Lines
     {
         get => _lines;
-        private set => SetProperty(ref _lines, value);
+        private set
+        {
+            if (SetProperty(ref _lines, value))
+            {
+                RefreshStoredLevelLines();
+            }
+        }
     }
 
     // =====================================================================
@@ -1077,6 +1087,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
             // Strumień ticków: każdy tick trafia prosto do silnika profili (z wątku źródła danych).
             feed.TickReceived += OnTickReceived;
+            if (feed is IGapBarsSource gapBars)
+            {
+                gapBars.GapBarsReceived += OnGapBarsReceived;
+            }
+
             beforeLive?.Invoke(feed);
             await feed.StartLiveAsync();
 
@@ -1154,6 +1169,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             // Najpierw zerujemy pole – trwający start (StartFeedAsync) po swoim await zobaczy, że źródło już nie jest bieżące.
             _feed = null;
             feed.TickReceived -= OnTickReceived;
+            if (feed is IGapBarsSource gapBars)
+            {
+                gapBars.GapBarsReceived -= OnGapBarsReceived;
+            }
+
             // Najpierw odłączamy komunikaty – inaczej "rozłączono" od źródła nadpisałoby opis błędu.
             feed.StatusChanged -= OnFeedStatusChanged;
             UnsubscribeConnectionLoss(feed);
@@ -1460,6 +1480,27 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
+    /// Świece 1-min z długiej przerwy w danych (źródło uzupełnia nimi minuty, z których nie ma ticków) – do profilu i bazy.
+    /// Stare ceny: nie przestawiają zegara okresu TPO i nie trafiają do alarmów.
+    /// </summary>
+    private void OnGapBarsReceived(object? sender, IReadOnlyList<Bar> bars)
+    {
+        var historyEnd = Interlocked.Read(ref _historyEndUtcTicks);
+        var fresh = bars.Where(b => b.Time.UtcTicks >= historyEnd).ToList();
+        if (fresh.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var bar in fresh)
+        {
+            _builder?.ProcessBar(bar);
+        }
+
+        _recorder?.RecordBars(fresh);
+    }
+
+    /// <summary>
     /// Symulacja: świeca 1-min dla minuty, z której w bazie nie ma ticków – cała minuta trafia do profilu naraz
     /// (bez wymyślania ticków). Czas danych = koniec minuty.
     /// </summary>
@@ -1501,8 +1542,85 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             _lineTemplate = line;
         }
 
-        Lines = [.. Lines, line];
+        ChangeLines([.. Lines, line]);
+    }
+
+    /// <summary>
+    /// Dodaje linie cen profilu (HIGH / LOW / POC) z menu podręcznego profilu – styl z ustawień, opis po prawej
+    /// „HIGH_dd:mm:yy”. Linia o tej samej cenie i opisie już istnieje → pomijana (ponowne kliknięcie nie dubluje).
+    /// Szablonu zwykłych linii (<see cref="_lineTemplate"/>) nie zmienia.
+    /// </summary>
+    public void AddProfileLines(ProfileSnapshot profile, ProfileLineLevels levels)
+    {
+        var style = _settings.ProfileLevelLines;
+        var date = profile.TradingDate.ToString("dd':'MM':'yy", System.Globalization.CultureInfo.InvariantCulture);
+
+        // Słaby, nieprzecięty szczyt / dół sesji kasowej → opis WEAK_HIGH / WEAK_LOW zamiast HIGH / LOW.
+        string? WeakLabel(string name, decimal price) => name switch
+        {
+            "HIGH" => WeakExtremeFor(profile, LevelSide.High, price)?.Label,
+            "LOW" => WeakExtremeFor(profile, LevelSide.Low, price)?.Label,
+            _ => null,
+        };
+
+        var added = levels.Prices(profile)
+            .Select(l => new PriceLine
+            {
+                Price = l.Price,
+                Color = style.Color,
+                Thickness = style.Thickness,
+                Style = LineStyle.Solid,
+                Label = WeakLabel(l.Name, l.Price) ?? $"{l.Name}_{date}",
+                LabelPosition = LabelPosition.Right,
+            })
+            .Where(n => !Lines.Any(e => e.Price == n.Price && e.Label == n.Label))
+            .ToList();
+
+        if (added.Count == 0)
+        {
+            return;
+        }
+
+        ChangeLines([.. Lines, .. added]);
+    }
+
+    // --- Cofanie (Ctrl+Z) operacji na liniach ---
+
+    /// <summary>Ile ostatnich operacji na liniach można cofnąć.</summary>
+    private const int MaxLinesUndo = 50;
+
+    /// <summary>Stany linii sprzed kolejnych operacji użytkownika (ostatni = do przywrócenia przy Ctrl+Z).</summary>
+    private readonly LinkedList<IReadOnlyList<PriceLine>> _linesUndo = new();
+
+    /// <summary>
+    /// Zmiana linii wykonana przez użytkownika: zapamiętuje poprzedni stan (do cofnięcia), ustawia nowy i zapisuje.
+    /// Zadziałanie alarmu (zmiana stanu poziomu przez program) nie idzie tą drogą – nie jest operacją do cofnięcia.
+    /// </summary>
+    private void ChangeLines(IReadOnlyList<PriceLine> lines)
+    {
+        _linesUndo.AddLast(Lines);
+        if (_linesUndo.Count > MaxLinesUndo)
+        {
+            _linesUndo.RemoveFirst();
+        }
+
+        Lines = lines;
         SaveDrawings();
+    }
+
+    /// <summary>Ctrl+Z – cofa ostatnią operację na liniach (dodanie, edycję, przesunięcie, blokadę, usunięcie…).</summary>
+    public bool UndoLines()
+    {
+        if (_linesUndo.Last is not { } previous)
+        {
+            return false;
+        }
+
+        _linesUndo.RemoveLast();
+        Lines = previous.Value;
+        ResetAlertTracking(); // przywrócone poziomy alarmowe – śledzenie przebić od nowa (bez fałszywego alarmu)
+        SaveDrawings();
+        return true;
     }
 
     /// <summary>Zastępuje linię o tym samym identyfikatorze (edycja koloru, grubości, ceny...).</summary>
@@ -1514,40 +1632,44 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             _lineTemplate = line;
         }
 
-        Lines = Lines.Select(l => l.Id == line.Id ? line : l).ToList();
-        SaveDrawings();
+        ChangeLines(Lines.Select(l => l.Id == line.Id ? line : l).ToList());
     }
 
     /// <summary>Przesuwa linię na nową cenę (po przeciągnięciu myszą).</summary>
     public void MoveLine(PriceLine line, decimal newPrice)
     {
         _alertMonitor.Rearm(line.Id);
-        Lines = Lines.Select(l => l.Id == line.Id
+        ChangeLines(Lines.Select(l => l.Id == line.Id
                 ? l with { Price = newPrice, Alert = l.Alert is { } a ? a with { IsTriggered = false } : null }
                 : l)
-            .ToList();
-        SaveDrawings();
+            .ToList());
     }
 
     /// <summary>Blokuje lub odblokowuje linię (zablokowanej nie da się przesunąć myszą).</summary>
     public void ToggleLineLock(PriceLine line)
     {
-        Lines = Lines.Select(l => l.Id == line.Id ? l with { IsLocked = !l.IsLocked } : l).ToList();
-        SaveDrawings();
+        ChangeLines(Lines.Select(l => l.Id == line.Id ? l with { IsLocked = !l.IsLocked } : l).ToList());
     }
 
     /// <summary>Blokuje lub odblokowuje wszystkie linie naraz.</summary>
     public void SetAllLinesLocked(bool locked)
     {
-        Lines = Lines.Select(l => l with { IsLocked = locked }).ToList();
-        SaveDrawings();
+        ChangeLines(Lines.Select(l => l with { IsLocked = locked }).ToList());
+    }
+
+    /// <summary>Usuwa wszystkie linie i poziomy alarmowe bieżącego instrumentu (można cofnąć: Ctrl+Z).</summary>
+    public void DeleteAllLines()
+    {
+        if (Lines.Count > 0)
+        {
+            ChangeLines([]);
+        }
     }
 
     /// <summary>Usuwa linię.</summary>
     public void DeleteLine(PriceLine line)
     {
-        Lines = Lines.Where(l => l.Id != line.Id).ToList();
-        SaveDrawings();
+        ChangeLines(Lines.Where(l => l.Id != line.Id).ToList());
     }
 
     // =====================================================================
@@ -1582,6 +1704,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         var drawings = _drawings.GetValueOrDefault(_settings.InstrumentSymbol) ?? new InstrumentDrawings();
         Lines = drawings.Lines;
+        _linesUndo.Clear(); // cofanie dotyczy tylko linii bieżącego instrumentu
+        ResetWeakLevels();
         ResetAlertTracking();
         _expanded.Clear();
         _expanded.UnionWith(drawings.ExpandedProfiles);
@@ -1597,7 +1721,24 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             Splits = [.. _splits.SplitTimes],
             ExpandedProfiles = [.. _expanded.Order()],
         };
-        DrawingsStore.Save(_drawings);
+        DrawingsStore.Save(_drawings, _drawingsSimulation);
+    }
+
+    /// <summary>
+    /// Zmiana trybu: symulacja i sesja na żywo mają osobne rysunki (linie, alarmy, rozbicia, rozwinięcia)
+    /// – zapisujemy zestaw dotychczasowego trybu i wczytujemy zestaw nowego.
+    /// </summary>
+    private void SwitchDrawings(bool simulation)
+    {
+        if (simulation == _drawingsSimulation)
+        {
+            return;
+        }
+
+        SaveDrawings();
+        _drawings = DrawingsStore.Load(simulation);
+        _drawingsSimulation = simulation;
+        LoadDrawingsForInstrument();
     }
 
     // =====================================================================

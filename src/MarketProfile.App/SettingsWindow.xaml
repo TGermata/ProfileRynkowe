@@ -253,6 +253,38 @@
                                 </Grid>
                             </GroupBox>
 
+                            <GroupBox Header="Słabe poziomy (WEAK) – progi w wierszach TPO">
+                                <StackPanel>
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" SharedSizeGroup="InstrLabel" />
+                                            <ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition /><RowDefinition /><RowDefinition />
+                                        </Grid.RowDefinitions>
+
+                                        <TextBlock Grid.Row="0" Text="Słaby szczyt / dół" />
+                                        <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal">
+                                            <TextBox Text="{Binding WeakExtremeRows}" Width="50" />
+                                            <TextBlock Style="{StaticResource Hint}" Text="WEAK_HIGH / WEAK_LOW: ≥ 2 słupki kończą się bliżej niż tyle wierszy od szczytu / dołu" />
+                                        </StackPanel>
+
+                                        <TextBlock Grid.Row="1" Text="Słaby profil" />
+                                        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
+                                            <TextBox Text="{Binding WeakProfileRows}" Width="50" />
+                                            <TextBlock Style="{StaticResource Hint}" Text="WEAK_PROFILE: szczyty / doły dwóch kolejnych sesji kasowych różnią się mniej niż o tyle wierszy" />
+                                        </StackPanel>
+
+                                        <TextBlock Grid.Row="2" Text="Przecięcie poziomu" />
+                                        <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                                            <TextBox Text="{Binding WeakCrossRows}" Width="50" />
+                                            <TextBlock Style="{StaticResource Hint}" Text="poziom przestaje obowiązywać (usuwany z bazy), gdy cena przejdzie za niego o tyle wierszy" />
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </GroupBox>
+
                             <GroupBox Header="Sesje">
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -466,6 +498,34 @@
                                         </Grid>
                                         <TextBlock Style="{StaticResource Hint}"
                                                    Text="Linia jest rysowana pod literami przez całą szerokość profilu; w bieżącym profilu przesuwa się wraz ze zmianą zakresu." />
+                                    </StackPanel>
+                                </GroupBox>
+
+                                <!-- Linie cen profilu (HIGH / LOW / POC) dodawane z menu podręcznego profilu. -->
+                                <GroupBox Header="Linie cen profilu (HIGH / LOW / POC / HalfBack)">
+                                    <StackPanel>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition /><RowDefinition />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Kolor" />
+                                            <controls:ColorPicker Grid.Row="0" Grid.Column="1" Color="{Binding ProfileLinesColor}" />
+                                            <TextBlock Grid.Row="0" Grid.Column="2" Text="Grubość (px)" Margin="20,4,4,4" />
+                                            <TextBox Grid.Row="0" Grid.Column="3" Text="{Binding ProfileLinesThickness}" Width="45" HorizontalAlignment="Left" />
+
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Krycie (%)" />
+                                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding ProfileLinesOpacity}" Width="45" HorizontalAlignment="Left"
+                                                     ToolTip="Linie HIGH / LOW / POC / HB: 100 = pełny kolor, mniej = bardziej przezroczysta linia" />
+                                            <TextBlock Grid.Row="1" Grid.Column="2" Text="Krycie zapamiętanych (%)" Margin="20,4,4,4" />
+                                            <TextBox Grid.Row="1" Grid.Column="3" Text="{Binding ProfileLinesStoredOpacity}" Width="45" HorizontalAlignment="Left"
+                                                     ToolTip="Poziomy zapamiętane w bazie (WEAK_…) – rysowane z opisem na tle" />
+                                        </Grid>
+                                        <TextBlock Style="{StaticResource Hint}"
+                                                   Text="Linie dodawane z menu podręcznego profilu (prawy przycisk na profilu → „Linie cen profilu”). Opis po prawej: HIGH_dd:mm:yy, LOW_dd:mm:yy, POC_dd:mm:yy, HB_dd:mm:yy (HalfBack). Poziomy zapamiętane w bazie (słabe poziomy WEAK_…) mają opis na tle. Ctrl+Z cofa ostatnią operację na liniach. Zmiana stylu dotyczy linii dodawanych później – istniejące linie edytuje się z ich menu." />
                                     </StackPanel>
                                 </GroupBox>
 

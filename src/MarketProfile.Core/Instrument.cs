@@ -81,6 +81,18 @@ public sealed record Instrument
     public int CmeProductId { get; init; }
 
     /// <summary>
+    /// Słaby szczyt / dół (WEAK_HIGH / WEAK_LOW): co najmniej 2 słupki (okresy TPO) kończą się na skrajnym poziomie
+    /// profilu albo bliżej niż tyle wierszy TPO od niego.
+    /// </summary>
+    public int WeakExtremeRows { get; init; } = 2;
+
+    /// <summary>Słaby profil (WEAK_PROFILE): szczyty (albo doły) dwóch kolejnych sesji kasowych różnią się mniej niż o tyle wierszy TPO.</summary>
+    public int WeakProfileRows { get; init; } = 2;
+
+    /// <summary>Słaby poziom przestaje obowiązywać, gdy późniejsza cena przejdzie za niego o co najmniej tyle wierszy TPO.</summary>
+    public int WeakCrossRows { get; init; } = 2;
+
+    /// <summary>
     /// Czy po połączeniu z brokerem pobierać w tle historię tego instrumentu do lokalnej bazy
     /// (do późniejszych symulacji) – także wtedy, gdy nie jest on pokazany na wykresie.
     /// </summary>

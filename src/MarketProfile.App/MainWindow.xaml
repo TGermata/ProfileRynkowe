@@ -353,6 +353,8 @@
                                                   Profiles="{Binding Profiles}"
                                                   Lines="{Binding Lines}"
                                                   FlashingAlerts="{Binding FlashingAlerts}"
+                                                  StoredLevelLines="{Binding StoredLevelLines}"
+                                                  HiddenLevelLines="{Binding HiddenLevelLines}"
                                                   Averages="{Binding TpoAverages}"
                                                   Appearance="{Binding Appearance}"
                                                   PeriodTimerText="{Binding PeriodTimerText}"
@@ -497,6 +499,26 @@
                                                   ToolTip="Dźwięk przy przebiciu poziomu alarmowego (dodawanie: prawy przycisk myszy na wykresie)" />
                                         <CheckBox Content="Alarmy w symulacji" IsChecked="{Binding PriceAlertsInSimulation}"
                                                   IsEnabled="{Binding PriceAlertsEnabled}" />
+
+                                        <TextBlock Text="Słabe poziomy (WEAK)" Style="{StaticResource MenuGroup}" />
+                                        <CheckBox Content="Wykrywaj automatycznie" IsChecked="{Binding WeakLevelsAutoDetect}"
+                                                  ToolTip="Po zakończeniu sesji kasowej: WEAK_HIGH / WEAK_LOW / WEAK_PROFILE do bazy i linie na wykresie. Wyłączone – tylko ręcznie (menu profilu, Analiza wstecz). Progi: Ustawienia → Instrumenty." />
+                                        <CheckBox Content="Usuwaj linie przeciętych" IsChecked="{Binding WeakLevelsAutoRemoveLines}"
+                                                  ToolTip="Gdy cena przejdzie za poziom o próg instrumentu, poziom znika z bazy, a jego linia z wykresu" />
+                                        <Button Content="Analiza wstecz" Click="OnWeakLevelsBackClick" Focusable="False" FontSize="11"
+                                                Margin="0,3,0,0" Padding="6,1" HorizontalAlignment="Left"
+                                                ToolTip="Słabe poziomy wszystkich wczytanych sesji kasowych: nieprzecięte do bazy i linie na wykresie" />
+
+                                        <!-- Symulacja ma własne linie i własną bazę poziomów – niezależne od sesji na żywo. -->
+                                        <StackPanel Visibility="{Binding IsSimulationMode, Converter={StaticResource BoolToVisibility}}">
+                                            <TextBlock Text="Symulacja: osobne linie i poziomy" Foreground="#C8CDD4" FontSize="11" Margin="0,5,0,1" TextWrapping="Wrap" />
+                                            <Button Content="Kopiuj z sesji na żywo" Click="OnCopyLiveLevelsClick" Focusable="False" FontSize="11"
+                                                    Margin="0,2,0,0" Padding="6,1" HorizontalAlignment="Left"
+                                                    ToolTip="Dopisuje do symulacji linie i słabe poziomy sesji na żywo (bieżący instrument); nic nie dubluje, sesja na żywo bez zmian" />
+                                            <Button Content="Wyczyść symulację…" Click="OnClearSimulationLevelsClick" Focusable="False" FontSize="11"
+                                                    Margin="0,3,0,0" Padding="6,1" HorizontalAlignment="Left"
+                                                    ToolTip="Usuwa wszystkie linie i słabe poziomy symulacji (bieżący instrument); sesja na żywo bez zmian" />
+                                        </StackPanel>
                                     </StackPanel>
 
                                     <StackPanel Style="{StaticResource MenuColumn}">

@@ -115,7 +115,14 @@ public sealed partial class MainViewModel
         }
 
         var text = message.ToLowerInvariant();
-        if (text.Contains("błąd") || text.Contains("brak ") || text.Contains("uwaga") || text.Contains("zamknięte"))
+        if (text.Contains("dostęp do danych przywrócony"))
+        {
+            // Sonda / pierwszy tick po przerwie: dane znów dostępne – ostrzeżenie o braku dostępu nieaktualne.
+            _feedWarning = null;
+            NotifyInfo();
+            Hint(message);
+        }
+        else if (text.Contains("błąd") || text.Contains("brak ") || text.Contains("uwaga") || text.Contains("zamknięte"))
         {
             _feedWarning = message;
             NotifyInfo();

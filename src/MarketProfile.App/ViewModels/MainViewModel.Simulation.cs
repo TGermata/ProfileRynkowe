@@ -88,6 +88,7 @@ public sealed partial class MainViewModel
 
             // Tryb zmieniamy od razu (synchronicznie), żeby drugi przycisk opcji nie wywołał przełączenia ponownie.
             _isSimulationMode = value;
+            SwitchDrawings(value); // osobne linie, alarmy i rozbicia dla symulacji i sesji na żywo
             OnPropertyChanged(nameof(IsSimulationMode));
             OnPropertyChanged(nameof(IsLiveMode));
             NotifyDataSource();
