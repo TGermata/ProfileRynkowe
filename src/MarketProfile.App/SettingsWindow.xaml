@@ -431,9 +431,12 @@
                                         </StackPanel>
 
                                         <TextBlock Grid.Row="1" Text="POC" />
-                                        <CheckBox Grid.Row="1" Grid.Column="1"
-                                                  Content="Pokazuj (ramka wiersza, wyróżnione litery, wartość w nagłówku)"
-                                                  IsChecked="{Binding ShowPoc}" />
+                                        <StackPanel Grid.Row="1" Grid.Column="1">
+                                            <CheckBox Content="Pokazuj (ramka wiersza, wyróżnione litery, wartość w nagłówku)"
+                                                      IsChecked="{Binding ShowPoc}" />
+                                            <CheckBox Content="Dzień tygodnia w nagłówku profilu (np. „Dzienna pt 13.11”)"
+                                                      IsChecked="{Binding ShowWeekday}" />
+                                        </StackPanel>
 
                                         <TextBlock Grid.Row="2" Text="Inwentarz" />
                                         <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
@@ -1211,6 +1214,182 @@
                         <GroupBox Header="Wiersze wskaźników">
                             <TextBlock Style="{StaticResource Hint}" Margin="0"
                                        Text="Nad wykresem: Oddech rynku (SPY, NYSE) oraz spółki rosnące / spadające (NYSE, NASDAQ). Pod wykresem: pasek 11 sektorów S&amp;P 500." />
+                        </GroupBox>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="  Kalendarz  " Padding="10,5">
+                <ScrollViewer>
+                    <StackPanel>
+                        <GroupBox Header="Źródła wydarzeń">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Klucz FRED API" Width="140" VerticalAlignment="Center" />
+                                    <TextBox Text="{Binding CalendarFredApiKey}" Width="300" />
+                                    <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0"
+                                               Text="darmowy: fred.stlouisfed.org → My Account → API Keys" />
+                                </StackPanel>
+                                <CheckBox Content="Wydarzenia z reguł: święta i krótkie sesje NYSE, wygasania (3. piątek, triple witching, VIX), rolowanie ES, ISM, posiedzenia FOMC"
+                                          IsChecked="{Binding CalendarIncludeRules}" Margin="4,8,4,4" />
+                                <CheckBox Content="Wyniki spółek z IB (Wall Street Horizon – wymaga subskrypcji WSH w IBKR; tylko TWS API)"
+                                          IsChecked="{Binding CalendarIncludeEarnings}" />
+                                <StackPanel Orientation="Horizontal" IsEnabled="{Binding CalendarIncludeEarnings}">
+                                    <TextBlock Text="Spółki" Width="140" VerticalAlignment="Center" />
+                                    <TextBox Text="{Binding CalendarEarningsSymbols}" Width="420"
+                                             ToolTip="Symbole akcji w IB, oddzielone przecinkami (np. BRK B – ze spacją)" />
+                                    <TextBlock Text="Waga" Margin="24,4,4,4" />
+                                    <ComboBox Width="50" ItemsSource="{Binding CalendarImportanceLevels}" SelectedItem="{Binding CalendarEarningsImportance}" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Synchronizuj co (h)" Width="140" />
+                                    <TextBox Text="{Binding CalendarSyncHours}" Width="45" />
+                                    <TextBlock Text="Dni w przód" Margin="24,4,4,4" />
+                                    <TextBox Text="{Binding CalendarDaysAhead}" Width="45" />
+                                    <TextBlock Text="Dni wstecz" Margin="24,4,4,4" />
+                                    <TextBox Text="{Binding CalendarDaysBack}" Width="55"
+                                             ToolTip="Wydarzenia minione – do symulacji (np. reakcja ceny na CPI)" />
+                                </StackPanel>
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox Header="Publikacje makro z FRED (daty z FRED, godzina publikacji w ET – z tej tabeli)">
+                            <StackPanel>
+                                <Grid Margin="0,0,0,2">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="55" /><ColumnDefinition Width="260" /><ColumnDefinition Width="90" />
+                                        <ColumnDefinition Width="100" /><ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Grid.Column="0" Text="Pobieraj" Foreground="Gray" />
+                                    <TextBlock Grid.Column="1" Text="Nazwa" Foreground="Gray" />
+                                    <TextBlock Grid.Column="2" Text="release_id" Foreground="Gray" />
+                                    <TextBlock Grid.Column="3" Text="Godzina (ET)" Foreground="Gray" />
+                                    <TextBlock Grid.Column="4" Text="Waga" Foreground="Gray" />
+                                </Grid>
+                                <ItemsControl ItemsSource="{Binding CalendarFredReleases}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="55" /><ColumnDefinition Width="260" /><ColumnDefinition Width="90" />
+                                                    <ColumnDefinition Width="100" /><ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" Margin="8,4" VerticalAlignment="Center" />
+                                                <TextBox Grid.Column="1" Text="{Binding Name}" Width="245" Margin="4" HorizontalAlignment="Left" />
+                                                <TextBox Grid.Column="2" Text="{Binding ReleaseId}" Width="60" Margin="4" HorizontalAlignment="Left" />
+                                                <TextBox Grid.Column="3" Text="{Binding TimeEt}" Width="60" Margin="4" HorizontalAlignment="Left" />
+                                                <ComboBox Grid.Column="4" Width="50" Margin="4" HorizontalAlignment="Left"
+                                                          ItemsSource="{Binding DataContext.CalendarImportanceLevels, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          SelectedItem="{Binding Importance}" />
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="Przywróć domyślną listę" Click="OnResetFredReleasesClick" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="8,2" />
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="release_id – numer publikacji w FRED (adres fred.stlouisfed.org/release?rid=…). FRED podaje same daty, dlatego godzinę publikacji ustawia się tutaj. FRED zna przyszłe publikacje zwykle na ok. miesiąc naprzód – kolejne terminy dochodzą przy synchronizacji. Posiedzenia FOMC (decyzja, konferencja, protokół) – z tabeli w aplikacji." />
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox Header="Kalendarze ICS (Google, Outlook, Apple)">
+                            <StackPanel>
+                                <ItemsControl ItemsSource="{Binding CalendarIcsSources}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <StackPanel Orientation="Horizontal">
+                                                <CheckBox IsChecked="{Binding Enabled}" Margin="8,4" VerticalAlignment="Center" ToolTip="Pobieraj" />
+                                                <TextBlock Text="Nazwa" VerticalAlignment="Center" />
+                                                <TextBox Text="{Binding Name}" Width="120" />
+                                                <TextBlock Text="Adres iCal / plik" VerticalAlignment="Center" Margin="12,4,4,4" />
+                                                <TextBox Text="{Binding Location}" Width="420" />
+                                                <TextBlock Text="Waga" VerticalAlignment="Center" Margin="12,4,4,4" />
+                                                <ComboBox Width="50"
+                                                          ItemsSource="{Binding DataContext.CalendarImportanceLevels, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                          SelectedItem="{Binding Importance}" />
+                                                <Button Content="✕ Usuń" Click="OnRemoveIcsSourceClick" Padding="8,2" Margin="8,4" />
+                                            </StackPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Button Content="+ Dodaj kalendarz" Click="OnAddIcsSourceClick" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="8,2" />
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="Google Calendar: Ustawienia → wybierz kalendarz → „Integracja kalendarza” → „Adres tajny w formacie iCal” (wklej tutaj). Wydarzenia są tylko pobierane do kalendarza aplikacji. W drugą stronę – przycisk „Eksport .ics” w zakładce Kalendarz, a w Google: Ustawienia → Importuj i eksportuj." />
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox Header="Wydarzenia na wykresie TPO">
+                            <StackPanel>
+                                <CheckBox Content="Pokazuj zbliżające się wydarzenia jako pas za bieżącym profilem" IsChecked="{Binding CalendarShowOnChart}" />
+                                <StackPanel IsEnabled="{Binding CalendarShowOnChart}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Kolor pasa" Width="140" VerticalAlignment="Center" />
+                                        <controls:ColorPicker Color="{Binding CalendarBandColor}" />
+                                        <TextBlock Text="Krycie (%)" Margin="24,4,4,4" />
+                                        <TextBox Text="{Binding CalendarBandOpacity}" Width="45" />
+                                        <TextBlock Text="Krycie minionych (%)" Margin="24,4,4,4" />
+                                        <TextBox Text="{Binding CalendarPastBandOpacity}" Width="45" />
+                                        <TextBlock Text="Szerokość (px)" Margin="24,4,4,4" />
+                                        <TextBox Text="{Binding CalendarBandWidth}" Width="45" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Pokazuj od (min przed)" Width="140" />
+                                        <TextBox Text="{Binding CalendarMinutesBefore}" Width="45" />
+                                        <TextBlock Text="do (min po)" Margin="24,4,4,4" />
+                                        <TextBox Text="{Binding CalendarMinutesAfter}" Width="45" />
+                                        <TextBlock Text="Waga od" Margin="24,4,4,4" />
+                                        <ComboBox Width="50" ItemsSource="{Binding CalendarImportanceLevels}" SelectedItem="{Binding CalendarChartMinImportance}" />
+                                    </StackPanel>
+                                    <CheckBox Content="Wydarzenia minione – bledszy pas w profilu, w którym wypadły (np. reakcja ceny na CPI w symulacji)"
+                                              IsChecked="{Binding CalendarShowPast}" />
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="Profil rozbity na okresy (Split) – pas dokładnie w godzinie wydarzenia. Waga dotyczy też wydarzeń w karcie „Otwarcie”." />
+                            </StackPanel>
+                        </GroupBox>
+
+                        <GroupBox Header="Sygnalizacja zbliżającego się wydarzenia">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Sygnalizuj od wagi" Width="140" />
+                                    <ComboBox Width="50" ItemsSource="{Binding CalendarImportanceLevels}" SelectedItem="{Binding CalendarAlarmMinImportance}"
+                                              ToolTip="Miganie pasa i dźwięk – dla wydarzeń od tej wagi (★★ = m.in. protokół FOMC, PPI, JOLTS, PKB)" />
+                                </StackPanel>
+                                <CheckBox Content="Miganie pasa wydarzenia na wykresie TPO" IsChecked="{Binding CalendarBlinkEnabled}" Margin="4,8,4,4" />
+                                <StackPanel Orientation="Horizontal" IsEnabled="{Binding CalendarBlinkEnabled}">
+                                    <TextBlock Text="Miga od (min przed)" Width="140" />
+                                    <TextBox Text="{Binding CalendarBlinkMinutes}" Width="45"
+                                             ToolTip="Pas zaczyna migać tyle minut przed wydarzeniem i miga do chwili wydarzenia" />
+                                    <TextBlock Text="Tempo migania (ms)" Margin="24,4,4,4" />
+                                    <TextBox Text="{Binding CalendarBlinkMs}" Width="55" ToolTip="Czas jednej fazy migania (150–2000 ms)" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" IsEnabled="{Binding CalendarBlinkEnabled}">
+                                    <CheckBox Content="Podczas migania odtwarzaj dźwięk w kółko co" IsChecked="{Binding CalendarLoopSound}" />
+                                    <TextBox Text="{Binding CalendarLoopSeconds}" Width="40" />
+                                    <TextBlock Text="s (wyciszenie: prawy przycisk na wykresie → 🔕)" Margin="4" />
+                                </StackPanel>
+
+                                <CheckBox Content="Dźwięk i komunikat przed wydarzeniem" IsChecked="{Binding CalendarAlarmEnabled}" Margin="4,10,4,4" />
+                                <StackPanel IsEnabled="{Binding CalendarAlarmEnabled}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Ostrzegaj (min przed)" Width="140" />
+                                        <TextBox Text="{Binding CalendarAlarmMinutes}" Width="80"
+                                                 ToolTip="Jeden albo kilka czasów oddzielonych przecinkami, np. 15, 5 – osobne ostrzeżenie dla każdego (0 = w chwili wydarzenia)" />
+                                        <CheckBox Content="Także w symulacji" IsChecked="{Binding CalendarAlarmInSimulation}" Margin="24,4,4,4" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Dźwięk" Width="140" />
+                                        <ComboBox Width="220" IsEditable="True" ItemsSource="{Binding CalendarSounds}" Text="{Binding CalendarAlarmSound}"
+                                                  ToolTip="Dźwięk systemowy Windows albo plik z folderu dźwięków aplikacji" />
+                                        <Button Content="Plik…" Click="OnCalendarSoundFileClick" Margin="6,4,0,4" Padding="8,0"
+                                                ToolTip="Własny dźwięk .wav / .mp3 – kopiowany do folderu dźwięków aplikacji" />
+                                        <Button Content="▶" Click="OnCalendarSoundPlayClick" Margin="6,4,0,4" Padding="8,0" ToolTip="Odsłuchaj" />
+                                        <Button Content="📁 Folder dźwięków" Click="OnSoundFolderClick" Margin="6,4,0,4" Padding="8,0"
+                                                ToolTip="Otwiera folder dźwięków aplikacji – można tam wrzucać własne pliki .wav / .mp3" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="Dotyczy wydarzeń od wybranej wagi; dźwięk w kółko korzysta z tego samego dźwięku i wymaga włączonego „Dźwięku i komunikatu”. W symulacji – według czasu symulacji. Dźwięki aplikacji (pakiety Kenney, CC0) i własne pliki są w folderze dźwięków (data\sounds obok bazy danych)." />
+                            </StackPanel>
                         </GroupBox>
                     </StackPanel>
                 </ScrollViewer>

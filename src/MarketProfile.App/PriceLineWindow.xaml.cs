@@ -139,8 +139,8 @@ public partial class PriceLineWindow : Window
     // Poziom alarmowy
     // =====================================================================
 
-    /// <summary>Własny plik dźwięku (pełna ścieżka) – pozycja na końcu listy dźwięków.</summary>
-    private string? _soundFile;
+    /// <summary>Dźwięki na liście (w kolejności pozycji): systemowe, pliki z katalogu dźwięków, ewentualnie stara pełna ścieżka.</summary>
+    private List<string> _sounds = [];
 
     private void ShowAlert(PriceAlert alert)
     {
@@ -158,11 +158,6 @@ public partial class PriceLineWindow : Window
         DirectionDownBox.IsChecked = alert.Direction == AlertDirection.Down;
         AlertEnabledBox.IsChecked = alert.IsEnabled;
 
-        if (!Infrastructure.AlertSoundPlayer.IsSystemSound(alert.Sound) && !string.IsNullOrWhiteSpace(alert.Sound))
-        {
-            _soundFile = alert.Sound;
-        }
-
         FillSounds(alert.Sound);
 
         AlertStateText.Text = alert.IsTriggered
@@ -170,29 +165,30 @@ public partial class PriceLineWindow : Window
             : "Zapis (także po zmianie ceny) uzbraja alarm od nowa. Dodawanie i menu poziomu: prawy przycisk myszy na wykresie.";
     }
 
+    /// <summary>Lista dźwięków: systemowe i pliki z katalogu dźwięków aplikacji (data\sounds).</summary>
     private void FillSounds(string selected)
     {
+        _sounds = [.. Infrastructure.SoundLibrary.All()];
+        if (!string.IsNullOrWhiteSpace(selected) && !_sounds.Contains(selected, StringComparer.OrdinalIgnoreCase))
+        {
+            _sounds.Add(selected); // starsze ustawienia: pełna ścieżka pliku spoza katalogu
+        }
+
         SoundBox.Items.Clear();
-        foreach (var name in PriceAlert.SystemSounds)
+        foreach (var sound in _sounds)
         {
-            SoundBox.Items.Add($"Windows: {name}");
+            SoundBox.Items.Add(Infrastructure.SoundLibrary.Label(sound));
         }
 
-        if (_soundFile is not null)
-        {
-            SoundBox.Items.Add($"Plik: {System.IO.Path.GetFileName(_soundFile)}");
-        }
-
-        var index = PriceAlert.SystemSounds.ToList().FindIndex(n => string.Equals(n, selected, StringComparison.OrdinalIgnoreCase));
-        SoundBox.SelectedIndex = index >= 0 ? index : _soundFile is not null ? SoundBox.Items.Count - 1 : 0;
+        var index = _sounds.FindIndex(n => string.Equals(n, selected, StringComparison.OrdinalIgnoreCase));
+        SoundBox.SelectedIndex = Math.Max(0, index);
     }
 
-    /// <summary>Wybrany dźwięk: nazwa systemowa albo ścieżka pliku.</summary>
+    /// <summary>Wybrany dźwięk: nazwa systemowa albo nazwa pliku z katalogu dźwięków.</summary>
     private string SelectedSound() =>
-        SoundBox.SelectedIndex >= 0 && SoundBox.SelectedIndex < PriceAlert.SystemSounds.Count
-            ? PriceAlert.SystemSounds[SoundBox.SelectedIndex]
-            : _soundFile ?? PriceAlert.SystemSounds[0];
+        SoundBox.SelectedIndex >= 0 && SoundBox.SelectedIndex < _sounds.Count ? _sounds[SoundBox.SelectedIndex] : PriceAlert.SystemSounds[0];
 
+    /// <summary>„Plik…” – wybrany dźwięk jest kopiowany do katalogu dźwięków aplikacji i od razu wybierany.</summary>
     private void OnSoundFileClick(object sender, RoutedEventArgs e)
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
@@ -200,17 +196,19 @@ public partial class PriceLineWindow : Window
             Title = "Dźwięk alarmu",
             Filter = "Dźwięki (*.wav;*.mp3)|*.wav;*.mp3|Wszystkie pliki (*.*)|*.*",
             CheckFileExists = true,
+            InitialDirectory = Infrastructure.SoundLibrary.Directory,
         };
-
-        if (_soundFile is not null)
-        {
-            dialog.InitialDirectory = System.IO.Path.GetDirectoryName(_soundFile);
-        }
 
         if (dialog.ShowDialog(this) == true)
         {
-            _soundFile = dialog.FileName;
-            FillSounds(_soundFile);
+            try
+            {
+                FillSounds(Infrastructure.SoundLibrary.Import(dialog.FileName));
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                ErrorText.Text = $"Nie udało się skopiować pliku dźwięku: {ex.Message}";
+            }
         }
     }
 

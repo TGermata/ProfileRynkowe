@@ -48,6 +48,60 @@ public partial class SettingsWindow : Window
     // Zakładka „Szeroki rynek”.
     private void OnAddBroadMovingAverageClick(object sender, RoutedEventArgs e) => _viewModel.AddBroadMovingAverage();
 
+    private void OnAddIcsSourceClick(object sender, RoutedEventArgs e) => _viewModel.AddIcsSource();
+
+    /// <summary>Kalendarz: własny dźwięk – kopia do folderu dźwięków aplikacji i wybór.</summary>
+    private void OnCalendarSoundFileClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "Dźwięk ostrzeżenia",
+            Filter = "Dźwięki (*.wav;*.mp3)|*.wav;*.mp3|Wszystkie pliki (*.*)|*.*",
+            CheckFileExists = true,
+            InitialDirectory = Infrastructure.SoundLibrary.Directory,
+        };
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                _viewModel.RefreshSounds(Infrastructure.SoundLibrary.Import(dialog.FileName));
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, $"Nie udało się skopiować pliku: {ex.Message}", "Dźwięk", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+    }
+
+    private void OnCalendarSoundPlayClick(object sender, RoutedEventArgs e)
+    {
+        if (!Infrastructure.AlertSoundPlayer.Play(_viewModel.CalendarAlarmSound))
+        {
+            MessageBox.Show(this, "Nie znaleziono pliku dźwięku – zagrał dźwięk systemowy.", "Dźwięk", MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+    }
+
+    /// <summary>Otwiera folder dźwięków w Eksploratorze; po powrocie lista dźwięków jest odświeżana.</summary>
+    private void OnSoundFolderClick(object sender, RoutedEventArgs e)
+    {
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = Infrastructure.SoundLibrary.Directory,
+            UseShellExecute = true,
+        });
+        _viewModel.RefreshSounds();
+    }
+
+    private void OnResetFredReleasesClick(object sender, RoutedEventArgs e) => _viewModel.ResetFredReleases();
+
+    private void OnRemoveIcsSourceClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: IcsSourceEditorViewModel source })
+        {
+            _viewModel.RemoveIcsSource(source);
+        }
+    }
+
     private void OnRemoveBroadMovingAverageClick(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: BroadMovingAverageEditorViewModel average })

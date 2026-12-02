@@ -305,6 +305,9 @@ public sealed record AppSettings
     /// <summary>Czy pokazywać na profilach POC (ramka wiersza, wyróżnione litery, wartość w nagłówku).</summary>
     public bool ShowPoc { get; init; } = true;
 
+    /// <summary>Dzień tygodnia w nagłówku profilu (np. „Dzienna pt 13.11”).</summary>
+    public bool ShowWeekday { get; init; } = true;
+
     /// <summary>Strzałki początku (otwarcia) i końca (zamknięcia) rysowania profilu.</summary>
     public ProfileArrowsStyle Arrows { get; init; } = new();
 
@@ -334,6 +337,9 @@ public sealed record AppSettings
 
     /// <summary>Poziomy HIGH / LOW poprzedniego tygodnia i miesiąca (sesja kasowa) jako linie na wykresie TPO.</summary>
     public PeriodLevelsSettings PeriodLevels { get; init; } = new();
+
+    /// <summary>Kalendarz wydarzeń rynku USA: źródła (FRED, ICS), synchronizacja, pas na wykresie TPO, alarm.</summary>
+    public CalendarSettings Calendar { get; init; } = new();
 
     /// <summary>Zakładka „Szeroki rynek”: dzienny wykres rynku szerokiego (SPX) – kolory świec i średnie kroczące.</summary>
     public BroadMarketChartStyle BroadMarketChart { get; init; } = new();
@@ -1161,6 +1167,158 @@ public sealed record PeriodLevelStyle
             Thickness = month ? 1.0 : 0.75,
         };
     }
+}
+
+/// <summary>
+/// Kalendarz wydarzeń: źródła i synchronizacja (etap 1), wygląd pasa na wykresie TPO i alarm przed wydarzeniem.
+/// </summary>
+public sealed record CalendarSettings
+{
+    /// <summary>Klucz FRED API (darmowy: fred.stlouisfed.org → My Account → API Keys); pusty = bez danych makro z FRED.</summary>
+    public string FredApiKey { get; init; } = string.Empty;
+
+    /// <summary>Publikacje FRED pobierane do kalendarza (daty z FRED, godziny z tej listy).</summary>
+    public IReadOnlyList<FredReleaseSetting> FredReleases { get; init; } = FredReleaseSetting.Defaults;
+
+    /// <summary>Kalendarze ICS (Google, Outlook, Apple – adres iCal albo plik) importowane do kalendarza aplikacji.</summary>
+    public IReadOnlyList<IcsSourceSetting> IcsSources { get; init; } = [];
+
+    /// <summary>Wydarzenia z reguł: święta, sesje skrócone, wygasania, rolowanie ES, ISM, FOMC (tabela).</summary>
+    public bool IncludeRules { get; init; } = true;
+
+    /// <summary>Wyniki spółek z IB (Wall Street Horizon – wymaga subskrypcji; tylko TWS API).</summary>
+    public bool IncludeEarnings { get; init; } = true;
+
+    /// <summary>Spółki, których wyniki pobierać (symbole IB, np. „BRK B”).</summary>
+    public IReadOnlyList<string> EarningsSymbols { get; init; } =
+        ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "AVGO", "TSLA", "BRK B", "JPM"];
+
+    /// <summary>Waga wyników spółek (1–3).</summary>
+    public int EarningsImportance { get; init; } = 2;
+
+    /// <summary>Co ile godzin synchronizować źródła.</summary>
+    public int SyncHours { get; init; } = 12;
+
+    /// <summary>Ile dni w przód pobierać.</summary>
+    public int DaysAhead { get; init; } = 90;
+
+    /// <summary>Ile dni wstecz pobierać (wydarzenia przeszłe – do symulacji).</summary>
+    public int DaysBack { get; init; } = 730;
+
+    // --- Pas na wykresie TPO ---
+
+    /// <summary>Czy pokazywać wydarzenia na wykresie TPO.</summary>
+    public bool ShowOnChart { get; init; } = true;
+
+    /// <summary>Kolor pasa (#RRGGBB).</summary>
+    public string BandColor { get; init; } = "#FF9800";
+
+    /// <summary>Krycie pasa zbliżającego się wydarzenia (%).</summary>
+    public int BandOpacity { get; init; } = 25;
+
+    /// <summary>Krycie pasa wydarzenia, które już minęło (%).</summary>
+    public int PastBandOpacity { get; init; } = 10;
+
+    /// <summary>Szerokość pasa w pikselach.</summary>
+    public int BandWidth { get; init; } = 44;
+
+    /// <summary>Od ilu minut przed wydarzeniem pokazywać pas.</summary>
+    public int ShowMinutesBefore { get; init; } = 120;
+
+    /// <summary>Ile minut po wydarzeniu pas jeszcze jest „bieżący” (potem – jako przeszły).</summary>
+    public int ShowMinutesAfter { get; init; } = 15;
+
+    /// <summary>Najmniejsza waga wydarzenia (1–3) pokazywanego na wykresie i w karcie „Otwarcie”.</summary>
+    public int ChartMinImportance { get; init; } = 2;
+
+    /// <summary>Czy pokazywać (bledziej) wydarzenia, które już minęły – w ich profilach.</summary>
+    public bool ShowPast { get; init; } = true;
+
+    // --- Alarm ---
+
+    /// <summary>Alarm (dźwięk + komunikat) przed wydarzeniem.</summary>
+    public bool AlarmEnabled { get; init; } = true;
+
+    /// <summary>Ile minut przed wydarzeniem alarm (starsze ustawienia – gdy <see cref="AlarmLeadMinutes"/> jest pusta).</summary>
+    public int AlarmMinutesBefore { get; init; } = 5;
+
+    /// <summary>Czasy ostrzeżeń dźwiękowych w minutach przed wydarzeniem, np. 15 i 5 (0 = w chwili wydarzenia).</summary>
+    public IReadOnlyList<int> AlarmLeadMinutes { get; init; } = [15, 5];
+
+    /// <summary>Czasy ostrzeżeń do użycia (lista albo – w starszych ustawieniach – pojedyncza wartość).</summary>
+    [JsonIgnore]
+    public IReadOnlyList<int> EffectiveLeadMinutes => AlarmLeadMinutes.Count > 0 ? AlarmLeadMinutes : [AlarmMinutesBefore];
+
+    // --- Miganie pasa zbliżającego się wydarzenia ---
+
+    /// <summary>Czy pas wydarzenia na wykresie TPO miga, gdy wydarzenie się zbliża.</summary>
+    public bool BlinkEnabled { get; init; } = true;
+
+    /// <summary>Od ilu minut przed wydarzeniem pas miga (do chwili wydarzenia).</summary>
+    public int BlinkMinutesBefore { get; init; } = 10;
+
+    /// <summary>Tempo migania – czas jednej fazy w milisekundach.</summary>
+    public int BlinkIntervalMs { get; init; } = 500;
+
+    /// <summary>Podczas migania odtwarzaj wybrany dźwięk w kółko (wyciszenie – menu podręczne wykresu).</summary>
+    public bool LoopSoundWhileBlinking { get; init; }
+
+    /// <summary>Co ile sekund powtarzać dźwięk podczas migania.</summary>
+    public int LoopIntervalSeconds { get; init; } = 3;
+
+    /// <summary>Najmniejsza waga wydarzenia z sygnalizacją (miganie pasa i dźwięk).</summary>
+    public int AlarmMinImportance { get; init; } = 2;
+
+    /// <summary>Dźwięk alarmu: nazwa dźwięku systemowego albo ścieżka .wav / .mp3.</summary>
+    public string AlarmSound { get; init; } = "Narastający 1.wav";
+
+    /// <summary>Alarm także w symulacji (wg czasu symulacji).</summary>
+    public bool AlarmInSimulation { get; init; } = true;
+}
+
+/// <summary>Publikacja FRED w kalendarzu: identyfikator wydania (release_id), godzina publikacji (ET), waga.</summary>
+public sealed record FredReleaseSetting
+{
+    public string Name { get; init; } = string.Empty;
+    public int ReleaseId { get; init; }
+
+    /// <summary>Godzina publikacji w ET, "HH:mm".</summary>
+    public string TimeEt { get; init; } = "08:30";
+
+    public int Importance { get; init; } = 2;
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>
+    /// Domyślne publikacje (identyfikatory sprawdzone w FRED 2.12.2026). Posiedzenia FOMC – z tabeli w aplikacji
+    /// (w FRED „FOMC Press Release” to publikacja codzienna, nie terminy posiedzeń).
+    /// </summary>
+    public static IReadOnlyList<FredReleaseSetting> Defaults { get; } =
+    [
+        new() { Name = "CPI – inflacja konsumencka", ReleaseId = 10, TimeEt = "08:30", Importance = 3 },
+        new() { Name = "NFP – raport z rynku pracy", ReleaseId = 50, TimeEt = "08:30", Importance = 3 },
+        new() { Name = "PCE – dochody i wydatki", ReleaseId = 54, TimeEt = "08:30", Importance = 3 },
+        new() { Name = "Sprzedaż detaliczna", ReleaseId = 9, TimeEt = "08:30", Importance = 3 },
+        new() { Name = "PPI – inflacja producencka", ReleaseId = 46, TimeEt = "08:30", Importance = 2 },
+        new() { Name = "PKB", ReleaseId = 53, TimeEt = "08:30", Importance = 2 },
+        new() { Name = "JOLTS – wolne miejsca pracy", ReleaseId = 192, TimeEt = "10:00", Importance = 2 },
+        new() { Name = "Wnioski o zasiłek", ReleaseId = 180, TimeEt = "08:30", Importance = 1 },
+        new() { Name = "Nastroje konsumentów (UMich)", ReleaseId = 91, TimeEt = "10:00", Importance = 1 },
+    ];
+}
+
+/// <summary>Kalendarz ICS importowany do kalendarza aplikacji.</summary>
+public sealed record IcsSourceSetting
+{
+    /// <summary>Nazwa (pokazywana jako źródło wydarzeń).</summary>
+    public string Name { get; init; } = string.Empty;
+
+    /// <summary>Adres iCal (https / webcal – np. „Adres tajny w formacie iCal” z Google) albo ścieżka pliku .ics.</summary>
+    public string Location { get; init; } = string.Empty;
+
+    /// <summary>Waga wydarzeń z tego kalendarza (1–3).</summary>
+    public int Importance { get; init; } = 2;
+
+    public bool Enabled { get; init; } = true;
 }
 
 /// <summary>Położenie wskaźnika tempa budowania TPO na wykresie.</summary>

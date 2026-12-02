@@ -103,6 +103,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         RefreshTickDownloadText();
         RunSafely(LoadDailyBarsAsync()); // średnie dzienne na wykresie TPO
+        InitializeCalendar();            // kalendarz wydarzeń: wczytanie z bazy, synchronizacja źródeł w tle
     }
 
     /// <summary>Bieżące ustawienia aplikacji.</summary>
@@ -540,6 +541,31 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             _expanded.Add(snapshot.PartStart);
         }
 
+        SaveDrawings();
+        ComposeViews();
+    }
+
+    /// <summary>Rozwija (Split) wszystkie wczytane profile.</summary>
+    public void ExpandAllProfiles()
+    {
+        var before = _expanded.Count;
+        _expanded.UnionWith(_snapshots.Where(s => !s.IsEmpty).Select(s => s.PartStart));
+        if (_expanded.Count != before)
+        {
+            SaveDrawings();
+            ComposeViews();
+        }
+    }
+
+    /// <summary>Zwija wszystkie rozwinięte profile (także te, które nie są teraz wczytane).</summary>
+    public void CollapseAllProfiles()
+    {
+        if (_expanded.Count == 0)
+        {
+            return;
+        }
+
+        _expanded.Clear();
         SaveDrawings();
         ComposeViews();
     }
@@ -1277,6 +1303,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         // Średnie na TPO z innej serii świec (sesja kasowa / cała doba) – wczytanie od nowa; nowa potrzebna seria
         // kasowa – od razu z IB (gdy połączony).
         var tpoAveragesSourceChanged = newSettings.TpoAverages.IncludeNightSession != _settings.TpoAverages.IncludeNightSession;
+        if (newSettings.Calendar != _settings.Calendar)
+        {
+            _nextCalendarSync = DateTime.MinValue; // nowe źródła / klucz FRED – synchronizacja przy najbliższym takcie zegara
+        }
         if (newSettings.NeedsCashSeries && !_settings.NeedsCashSeries)
         {
             _nextCandleIbRefresh = null;

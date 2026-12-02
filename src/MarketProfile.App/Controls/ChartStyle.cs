@@ -116,6 +116,21 @@ public sealed class ChartStyle
     /// <summary>Czy rysować POC (ramka wiersza, wyróżnione litery, wartość w nagłówku).</summary>
     public bool ShowPoc { get; init; } = true;
 
+    /// <summary>Czy w nagłówku profilu pokazywać dzień tygodnia.</summary>
+    public bool ShowWeekday { get; init; } = true;
+
+    /// <summary>Polski skrót dnia tygodnia: pon, wt, śr, czw, pt, sob, niedz.</summary>
+    public static string WeekdayShort(DateOnly date) => date.DayOfWeek switch
+    {
+        DayOfWeek.Monday => "pon",
+        DayOfWeek.Tuesday => "wt",
+        DayOfWeek.Wednesday => "śr",
+        DayOfWeek.Thursday => "czw",
+        DayOfWeek.Friday => "pt",
+        DayOfWeek.Saturday => "sob",
+        _ => "niedz",
+    };
+
     // --- Strzałki otwarcia i zamknięcia profilu ---
     public bool ShowOpenArrow { get; init; }
     public bool ShowCloseArrow { get; init; }
@@ -262,6 +277,7 @@ public sealed class ChartStyle
         {
             ShowInitialBalance = settings.ShowInitialBalance,
             ShowPoc = settings.ShowPoc,
+            ShowWeekday = settings.ShowWeekday,
             ShowOpenArrow = settings.Arrows.ShowOpen,
             ShowCloseArrow = settings.Arrows.ShowClose,
             OpenArrowBrush = ColorUtil.ToBrush(settings.Arrows.OpenColor),

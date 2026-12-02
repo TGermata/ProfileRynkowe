@@ -59,6 +59,10 @@ public sealed partial class MainViewModel
                 {
                     OnBroadTabShown();
                 }
+                else if (value == CalendarTab)
+                {
+                    RebuildCalendarRows();
+                }
             }
         }
     }
@@ -97,6 +101,10 @@ public sealed partial class MainViewModel
         else if (detached && tab == BroadTab)
         {
             OnBroadTabShown();
+        }
+        else if (detached && tab == CalendarTab)
+        {
+            RebuildCalendarRows();
         }
     }
 

@@ -215,6 +215,18 @@ public sealed partial class ProfileChartControl : FrameworkElement
         set => SetValue(HiddenLevelLinesProperty, value);
     }
 
+    /// <summary>Wydarzenia kalendarza (pas zbliżającego się wydarzenia za najnowszym profilem, minione – w swoich profilach).</summary>
+    public static readonly DependencyProperty EventBandsProperty = DependencyProperty.Register(
+        nameof(EventBands), typeof(EventBandOverlay), typeof(ProfileChartControl),
+        new FrameworkPropertyMetadata(EventBandOverlay.Empty, FrameworkPropertyMetadataOptions.AffectsRender,
+            (d, e) => ((ProfileChartControl)d).UpdateEventBlinkTimer(e.NewValue as EventBandOverlay)));
+
+    public EventBandOverlay EventBands
+    {
+        get => (EventBandOverlay)GetValue(EventBandsProperty);
+        set => SetValue(EventBandsProperty, value);
+    }
+
     /// <summary>Opis linii poziomu profilu z menu profilu / słabych poziomów, np. POC_02:12:26, WEAK_HIGH_30:11:26.</summary>
     [System.Text.RegularExpressions.GeneratedRegex(@"^(HIGH|LOW|POC|HB|WEAK_HIGH|WEAK_LOW|WEAK_PROFILE)_\d\d:\d\d:\d\d$")]
     private static partial System.Text.RegularExpressions.Regex ProfileLevelLabel();
@@ -324,6 +336,15 @@ public sealed partial class ProfileChartControl : FrameworkElement
 
     /// <summary>Użytkownik chce przełączyć tryb Split/Expanded profilu.</summary>
     public event Action<ProfileSnapshot>? ToggleExpandRequested;
+
+    /// <summary>Menu: wyciszenie dźwięku zbliżającego się wydarzenia (dźwięk w kółko).</summary>
+    public event Action? MuteEventSoundRequested;
+
+    /// <summary>Menu „Widok rozbity (Split)”: rozwinięcie wszystkich profili.</summary>
+    public event Action? ExpandAllRequested;
+
+    /// <summary>Menu „Widok rozbity (Split)”: zwinięcie wszystkich profili.</summary>
+    public event Action? CollapseAllRequested;
 
     /// <summary>Użytkownik chce zablokować/odblokować linię.</summary>
     public event Action<PriceLine>? ToggleLockRequested;
@@ -451,6 +472,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
     {
         dc.DrawRectangle(BackgroundBrush, null, new Rect(RenderSize));
         _columns.Clear();
+        _eventBandHits.Clear();
 
         var all = Profiles?.Where(p => !p.Snapshot.IsEmpty).ToList();
         _hasData = all is { Count: > 0 };
@@ -471,7 +493,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
 
         // Dopasowanie szerokości liter i wysokości wierszy, żeby ostatnie N profili zmieściło się na ekranie
         // (gdy użytkownik nie ustawił powiększenia ręcznie). Środek ceny – po dopasowaniu (zależy od niego).
-        FitProfilesToScreen(profiles, chartRight - 10);
+        FitProfilesToScreen(profiles, chartRight - 10 - (EventBands ?? EventBandOverlay.Empty).ReservedRight);
         FitRowsToScreen(profiles);
         _lastCenter = GetCenterPrice(latest);
         UpdateZoomDerived();
@@ -547,11 +569,13 @@ public sealed partial class ProfileChartControl : FrameworkElement
             }
 
             _columns.Add(new ColumnLayout(profile, column.View.IsExpanded, column.X, column.Width, column.X + OpenSpace + IbBarWidth + IbGap));
+            DrawPastEventBands(dc, column, column.X + OpenSpace + IbBarWidth + IbGap); // pod literami
             DrawProfile(dc, column.View, column.X, column.Width, LetterColumns(column.View) * _letterPx,
                 isLatest: ReferenceEquals(profile, latest));
             DrawProfileNotes(dc, profile, column.X, column.Width, latestDayStart);
         }
 
+        DrawUpcomingEventBand(dc, layout, chartRight);
         DrawAverageLines(dc, chartRight);
         DrawPriceLines(dc, chartRight);
         dc.Pop();
@@ -581,7 +605,8 @@ public sealed partial class ProfileChartControl : FrameworkElement
     private List<LayoutColumn> ComputeLayout(IReadOnlyList<ProfileView> profiles, double chartRight)
     {
         var result = new LayoutColumn[profiles.Count];
-        var right = chartRight - 10 + _panX;
+        // Zbliżające się wydarzenie kalendarza – pas za najnowszym profilem: zostawiamy na niego miejsce po prawej.
+        var right = chartRight - 10 + _panX - (EventBands ?? EventBandOverlay.Empty).ReservedRight;
         for (var i = profiles.Count - 1; i >= 0; i--)
         {
             var width = ColumnWidth(profiles[i], _letterPx);
@@ -1299,7 +1324,8 @@ public sealed partial class ProfileChartControl : FrameworkElement
             return;
         }
 
-        DrawText(dc, $"{profile.Session.Name} {profile.TradingDate:dd.MM}", 12, TextBrush, new Point(x + 4, 2));
+        var weekday = style.ShowWeekday ? ChartStyle.WeekdayShort(profile.TradingDate) + " " : string.Empty;
+        DrawText(dc, $"{profile.Session.Name} {weekday}{profile.TradingDate:dd.MM}", 12, TextBrush, new Point(x + 4, 2));
 
         // Wartość POC w nagłówku – tylko gdy POC jest włączony w ustawieniach.
         var tagsX = x + 4;
@@ -1941,9 +1967,8 @@ public sealed partial class ProfileChartControl : FrameworkElement
                         () => SettleRequested?.Invoke(day.TradingDate, day.LastPrice)));
                 }
 
-                // Tryb Split/Expanded – osobna kolumna dla każdego okresu TPO.
-                menu.Items.Add(CreateMenuItem(column.IsExpanded ? "Zwiń profil" : "Rozwiń profil (Split)",
-                    () => ToggleExpandRequested?.Invoke(column.Profile)));
+                // Tryb Split/Expanded – osobna kolumna dla każdego okresu TPO: ten profil i wszystkie naraz.
+                AddSplitSection(menu, column);
 
                 // Linie cen profilu: HIGH / LOW / POC – wybór checkboxami, dodanie jednym poleceniem.
                 AddProfileLinesSection(menu, column.Profile);
@@ -1965,6 +1990,13 @@ public sealed partial class ProfileChartControl : FrameworkElement
                 }
             }
 
+            // Kliknięcie poza profilem – samo zwinięcie wszystkich rozwiniętych profili.
+            if (HitTestColumn(position) is null && ExpandedCount > 0)
+            {
+                menu.Items.Add(new Separator());
+                menu.Items.Add(CreateMenuItem($"Zwiń wszystkie profile ({ExpandedCount})", () => CollapseAllRequested?.Invoke()));
+            }
+
             // Blokada wszystkich linii naraz.
             if (Lines is { Count: > 0 })
             {
@@ -1973,6 +2005,13 @@ public sealed partial class ProfileChartControl : FrameworkElement
                 menu.Items.Add(CreateMenuItem("🔓 Odblokuj wszystkie linie", () => LockAllRequested?.Invoke(false)));
                 menu.Items.Add(CreateMenuItem($"🗑 Usuń wszystkie poziomy cenowe ({Lines.Count})…", () => DeleteAllLinesRequested?.Invoke()));
             }
+        }
+
+        // Dźwięk zbliżającego się wydarzenia gra w kółko – wyciszenie na górze menu.
+        if (EventBands is { SoundLooping: true })
+        {
+            menu.Items.Insert(0, CreateMenuItem("🔕 Wycisz sygnał wydarzenia", () => MuteEventSoundRequested?.Invoke()));
+            menu.Items.Insert(1, new Separator());
         }
 
         menu.IsOpen = true;
@@ -2196,6 +2235,29 @@ public sealed partial class ProfileChartControl : FrameworkElement
     /// Sekcja menu podręcznego profilu „Linie cen profilu”: checkboxy HIGH / LOW / POC (kliknięcie nie zamyka menu)
     /// i polecenie dodania zaznaczonych linii.
     /// </summary>
+    /// <summary>Liczba profili (części) rozwiniętych w widoku Split.</summary>
+    private int ExpandedCount => Profiles?.Count(p => p.IsExpanded) ?? 0;
+
+    /// <summary>Podsekcja „Widok rozbity (Split)”: ten profil, rozwiń wszystkie, zwiń wszystkie.</summary>
+    private void AddSplitSection(ContextMenu menu, ColumnLayout column)
+    {
+        var expanded = ExpandedCount;
+        var total = Profiles?.Count(p => !p.Snapshot.IsEmpty) ?? 0;
+        menu.Items.Add(new Separator());
+        menu.Items.Add(new MenuItem { Header = "Widok rozbity (Split)", IsEnabled = false, FontWeight = FontWeights.SemiBold });
+        menu.Items.Add(CreateMenuItem(column.IsExpanded ? "Zwiń ten profil" : "Rozwiń ten profil",
+            () => ToggleExpandRequested?.Invoke(column.Profile)));
+
+        var expandAll = CreateMenuItem("Rozwiń wszystkie profile", () => ExpandAllRequested?.Invoke());
+        expandAll.IsEnabled = expanded < total;
+        menu.Items.Add(expandAll);
+
+        var collapseAll = CreateMenuItem(expanded > 0 ? $"Zwiń wszystkie profile ({expanded})" : "Zwiń wszystkie profile",
+            () => CollapseAllRequested?.Invoke());
+        collapseAll.IsEnabled = expanded > 0;
+        menu.Items.Add(collapseAll);
+    }
+
     private void AddProfileLinesSection(ContextMenu menu, ProfileSnapshot profile)
     {
         menu.Items.Add(new Separator());

@@ -20,6 +20,9 @@ public static class AlertSoundPlayer
     /// <summary>Opis dźwięku do wyświetlenia (nazwa systemowa albo nazwa pliku).</summary>
     public static string Describe(string sound) => IsSystemSound(sound) ? sound : Path.GetFileName(sound);
 
+    /// <summary>Czy plik dźwięku istnieje (dźwięki systemowe – zawsze).</summary>
+    public static bool Exists(string sound) => IsSystemSound(sound) || File.Exists(SoundLibrary.Resolve(sound));
+
     /// <summary>
     /// Odtwarza dźwięk. Zwraca false, gdy pliku nie ma albo nie da się go odtworzyć – wtedy gra dźwięk systemowy
     /// „Exclamation”, żeby alarm nie przepadł.
@@ -32,6 +35,7 @@ public static class AlertSoundPlayer
             return true;
         }
 
+        sound = SoundLibrary.Resolve(sound); // sama nazwa pliku – z katalogu dźwięków aplikacji
         if (!File.Exists(sound))
         {
             PlaySystem("Exclamation");

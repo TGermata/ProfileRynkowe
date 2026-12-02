@@ -132,6 +132,7 @@ public sealed partial class MainViewModel
         var lines = current.IsDaySession
             ? DayOpeningLines(current, previousDay is null ? null : Row(previousDay, tick).Stats, tick)
             : NightOpeningLines(current, previousDay is null ? null : Row(previousDay, tick).Stats, tick);
+        lines.AddRange(CalendarOpeningLines(current.TradingDate)); // wydarzenia dnia z kalendarza
         OpeningCardLines = [.. lines.Select(l => l with { Value = Capitalize(l.Value) })];
         OpeningCardVisible = true;
     }

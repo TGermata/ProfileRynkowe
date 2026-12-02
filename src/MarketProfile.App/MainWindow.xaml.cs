@@ -34,6 +34,9 @@ public partial class MainWindow : Window
         Chart.SimulateBackToRequested += async time => await _viewModel.SimulateBackToAsync(time); // błąd → globalna obsługa w App
         _viewModel.SimulationStartFocusRequested += () => Chart.FocusSimulationStart();
         Chart.ToggleExpandRequested += _viewModel.ToggleExpanded;
+        Chart.ExpandAllRequested += _viewModel.ExpandAllProfiles;
+        Chart.CollapseAllRequested += _viewModel.CollapseAllProfiles;
+        Chart.MuteEventSoundRequested += _viewModel.MuteEventSound;
         Chart.ToggleLockRequested += _viewModel.ToggleLineLock;
         Chart.LockAllRequested += _viewModel.SetAllLinesLocked;
         Chart.SettleRequested += (date, close) => SettleWindow.Edit(this, _viewModel, date, close);
@@ -228,6 +231,28 @@ public partial class MainWindow : Window
     private void OnCandleFitClick(object sender, RoutedEventArgs e) => CandleChart.FitLatest();
 
     private int _lastScrolledVolumeIndex = -1;
+
+    /// <summary>Kalendarz: eksport wydarzeń z listy do pliku .ics (import w Google Calendar, Outlooku, Apple).</summary>
+    private void OnExportCalendarClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "Eksport kalendarza",
+            Filter = "Kalendarz iCalendar (*.ics)|*.ics",
+            FileName = $"kalendarz-rynku-{DateTime.Now:yyyy-MM-dd}.ics",
+        };
+        if (dialog.ShowDialog(this) == true)
+        {
+            try
+            {
+                _viewModel.ExportCalendar(dialog.FileName);
+            }
+            catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+            {
+                MessageBox.Show(this, $"Nie udało się zapisać pliku: {ex.Message}", "Eksport kalendarza", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+    }
 
     /// <summary>
     /// Zaznaczony okres (np. kliknięty na wykresie wolumenu) – przewinięcie tabeli do jego wiersza. Tylko przy zmianie

@@ -829,11 +829,11 @@ public sealed partial class MainViewModel
                 return;
             }
 
-            await MoveSimTimeAsync(target);
+            await MoveSimTimeAsync(target, animate: false); // wybrany moment od razu – bez dorysowywania okresów
         }
         else
         {
-            await MovePreviewAsync(target);
+            await MovePreviewAsync(target, animate: false);
         }
 
         // Profil z tego momentu (w przód i wstecz) od 0,3 szerokości ekranu, po prawej miejsce na dalsze rysowanie.
@@ -912,7 +912,10 @@ public sealed partial class MainViewModel
     /// Zmiana czasu przed uruchomieniem symulacji: profile po tym momencie od razu znikają (wstecz) albo wracają (w przód),
     /// okres po okresie. Moment spoza wczytanego podglądu – nowy podgląd kończący się w tym momencie.
     /// </summary>
-    private async Task MovePreviewAsync(DateTimeOffset target)
+    /// <param name="animate">
+    /// W przód okres po okresie (⏩); false – od razu wszystkie profile do tego momentu (pole daty / godziny).
+    /// </param>
+    private async Task MovePreviewAsync(DateTimeOffset target, bool animate = true)
     {
         if (_simNavigating)
         {
@@ -940,6 +943,13 @@ public sealed partial class MainViewModel
                 ShowSimTime(target);
                 PinLatestRequested?.Invoke();
             }
+            else if (!animate)
+            {
+                // W przód bez animacji – profile do tego momentu od razu.
+                SetViewCutoff(target >= _previewEnd ? null : target);
+                ShowSimTime(target);
+                PinLatestRequested?.Invoke();
+            }
             else
             {
                 foreach (var step in TimeSteps.Between(current, target, TimeSpan.FromMinutes(_settings.TpoMinutes), SimAnimationMaxFrames))
@@ -963,7 +973,11 @@ public sealed partial class MainViewModel
     ///  - wstecz: profile po tym momencie od razu znikają (odcięcie widoku, bez animacji), a potem symulacja jest wczytywana
     ///    od nowa od tego momentu – bez czyszczenia wykresu, więc nic nie miga.
     /// </summary>
-    private async Task MoveSimTimeAsync(DateTimeOffset target)
+    /// <param name="animate">
+    /// W przód okres po okresie (⏩); false – od razu (pole daty / godziny): symulacja wczytana od nowa od tego momentu,
+    /// jak przy cofaniu – gotowe profile zastępują obraz w jednym kroku, także przy skoku o kilka dni.
+    /// </param>
+    private async Task MoveSimTimeAsync(DateTimeOffset target, bool animate = true)
     {
         if (_simNavigating)
         {
@@ -984,7 +998,27 @@ public sealed partial class MainViewModel
             var now = feed.CurrentTime;
             var steps = TimeSteps.Between(now, target, TimeSpan.FromMinutes(_settings.TpoMinutes), SimAnimationMaxFrames);
 
-            if (target > now)
+            if (target > now && !animate)
+            {
+                if (SimDataRangeOf(_settings.InstrumentSymbol) is not { } range || target >= range.To)
+                {
+                    // Za końcem danych nie ma czego pokazać – symulacja zostaje tam, gdzie była.
+                    Hint($"Brak danych w bazie po {TimeZoneInfo.ConvertTime(target, _settings.ExchangeTimeZone):dd.MM HH:mm} – wybierz wcześniejszy moment");
+                    ShowSimTime(now);
+                    IsSimPlaying = wasPlaying;
+                    if (wasPlaying)
+                    {
+                        feed.Resume();
+                    }
+
+                    return;
+                }
+
+                ShowSimTime(target);
+                var loaded = await LoadSimulationAsync(target, paused: !wasPlaying, keepView: true, keepOrigin: true);
+                IsSimPlaying = loaded && wasPlaying;
+            }
+            else if (target > now)
             {
                 foreach (var step in steps)
                 {

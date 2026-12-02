@@ -4,6 +4,7 @@ using System.IO;
 using MarketProfile.App.Infrastructure;
 using MarketProfile.App.Settings;
 using MarketProfile.Core;
+using MarketProfile.Core.Calendar;
 using MarketProfile.DataFeed.IB;
 using MarketProfile.DataFeed.IBWeb;
 using MarketProfile.DataFeed.Storage;
@@ -106,6 +107,7 @@ public sealed class SettingsViewModel : ObservableObject
         // Elementy profilu TPO.
         ShowInitialBalance = settings.ShowInitialBalance;
         ShowPoc = settings.ShowPoc;
+        ShowWeekday = settings.ShowWeekday;
         InitialBalancePeriods = ToText(settings.InitialBalancePeriods);
         InventorySignificantPercent = ToText(settings.InventorySignificantPercent);
         LoadArrows(settings.Arrows);
@@ -114,6 +116,7 @@ public sealed class SettingsViewModel : ObservableObject
         LoadCandleChart(settings.CandleChart);
         LoadTpoAverages(settings.TpoAverages);
         LoadPeriodLevels(settings.PeriodLevels);
+        LoadCalendar(settings.Calendar);
         // Szeroki rynek: tylko indeksy (świece wyłącznie z sesji kasowej).
         BroadMarketSymbol = settings.BroadMarketSymbol;
         BroadMarketOptions = settings.Instruments.Concat(Instrument.BuiltIn)
@@ -354,6 +357,217 @@ public sealed class SettingsViewModel : ObservableObject
         };
     }
 
+    // --- Kalendarz wydarzeń ---
+    public string CalendarFredApiKey { get; set; } = string.Empty;
+    public bool CalendarIncludeRules { get; set; }
+    public bool CalendarIncludeEarnings { get; set; }
+    public string CalendarEarningsSymbols { get; set; } = string.Empty;
+    public int CalendarEarningsImportance { get; set; }
+    public string CalendarSyncHours { get; set; } = string.Empty;
+    public string CalendarDaysAhead { get; set; } = string.Empty;
+    public string CalendarDaysBack { get; set; } = string.Empty;
+    public bool CalendarShowOnChart { get; set; }
+    public string CalendarBandColor { get; set; } = string.Empty;
+    public string CalendarBandOpacity { get; set; } = string.Empty;
+    public string CalendarPastBandOpacity { get; set; } = string.Empty;
+    public string CalendarBandWidth { get; set; } = string.Empty;
+    public string CalendarMinutesBefore { get; set; } = string.Empty;
+    public string CalendarMinutesAfter { get; set; } = string.Empty;
+    public int CalendarChartMinImportance { get; set; }
+    public bool CalendarShowPast { get; set; }
+    public bool CalendarAlarmEnabled { get; set; }
+    public string CalendarAlarmMinutes { get; set; } = string.Empty;
+    public bool CalendarBlinkEnabled { get; set; }
+    public string CalendarBlinkMinutes { get; set; } = string.Empty;
+    public string CalendarBlinkMs { get; set; } = string.Empty;
+    public bool CalendarLoopSound { get; set; }
+    public string CalendarLoopSeconds { get; set; } = string.Empty;
+    public int CalendarAlarmMinImportance { get; set; }
+    public string CalendarAlarmSound { get; set; } = string.Empty;
+    public bool CalendarAlarmInSimulation { get; set; }
+
+    /// <summary>Wagi 1–3 do wyboru.</summary>
+    public IReadOnlyList<int> CalendarImportanceLevels { get; } = [1, 2, 3];
+
+    /// <summary>Dźwięki systemowe do wyboru (można też wpisać ścieżkę pliku).</summary>
+    public ObservableCollection<string> CalendarSounds { get; } = [.. SoundLibrary.All()];
+
+    /// <summary>Odświeża listę dźwięków (np. po dodaniu pliku do katalogu dźwięków).</summary>
+    public void RefreshSounds(string? select = null)
+    {
+        var current = select ?? CalendarAlarmSound;
+        CalendarSounds.Clear();
+        foreach (var sound in SoundLibrary.All())
+        {
+            CalendarSounds.Add(sound);
+        }
+
+        CalendarAlarmSound = current;
+        OnPropertyChanged(nameof(CalendarAlarmSound));
+    }
+
+    public ObservableCollection<FredReleaseEditorViewModel> CalendarFredReleases { get; } = [];
+    public ObservableCollection<IcsSourceEditorViewModel> CalendarIcsSources { get; } = [];
+
+    private void LoadCalendar(CalendarSettings c)
+    {
+        CalendarFredApiKey = c.FredApiKey;
+        CalendarIncludeRules = c.IncludeRules;
+        CalendarIncludeEarnings = c.IncludeEarnings;
+        CalendarEarningsSymbols = string.Join(", ", c.EarningsSymbols);
+        CalendarEarningsImportance = c.EarningsImportance;
+        CalendarSyncHours = ToText(c.SyncHours);
+        CalendarDaysAhead = ToText(c.DaysAhead);
+        CalendarDaysBack = ToText(c.DaysBack);
+        CalendarShowOnChart = c.ShowOnChart;
+        CalendarBandColor = c.BandColor;
+        CalendarBandOpacity = ToText(c.BandOpacity);
+        CalendarPastBandOpacity = ToText(c.PastBandOpacity);
+        CalendarBandWidth = ToText(c.BandWidth);
+        CalendarMinutesBefore = ToText(c.ShowMinutesBefore);
+        CalendarMinutesAfter = ToText(c.ShowMinutesAfter);
+        CalendarChartMinImportance = c.ChartMinImportance;
+        CalendarShowPast = c.ShowPast;
+        CalendarAlarmEnabled = c.AlarmEnabled;
+        CalendarAlarmMinutes = CalendarLeadTimes.Format(c.EffectiveLeadMinutes);
+        CalendarBlinkEnabled = c.BlinkEnabled;
+        CalendarBlinkMinutes = ToText(c.BlinkMinutesBefore);
+        CalendarBlinkMs = ToText(c.BlinkIntervalMs);
+        CalendarLoopSound = c.LoopSoundWhileBlinking;
+        CalendarLoopSeconds = ToText(c.LoopIntervalSeconds);
+        CalendarAlarmMinImportance = c.AlarmMinImportance;
+        CalendarAlarmSound = c.AlarmSound;
+        CalendarAlarmInSimulation = c.AlarmInSimulation;
+        CalendarFredReleases.Clear();
+        foreach (var release in c.FredReleases.Where(r => r.ReleaseId != CalendarSync.FredDailyFomcRelease))
+        {
+            CalendarFredReleases.Add(new FredReleaseEditorViewModel(release));
+        }
+
+        CalendarIcsSources.Clear();
+        foreach (var source in c.IcsSources)
+        {
+            CalendarIcsSources.Add(new IcsSourceEditorViewModel(source));
+        }
+    }
+
+    public void AddIcsSource() => CalendarIcsSources.Add(new IcsSourceEditorViewModel(new IcsSourceSetting { Name = "Google" }));
+
+    public void RemoveIcsSource(IcsSourceEditorViewModel source) => CalendarIcsSources.Remove(source);
+
+    /// <summary>Przywraca domyślną listę publikacji FRED.</summary>
+    public void ResetFredReleases()
+    {
+        CalendarFredReleases.Clear();
+        foreach (var release in FredReleaseSetting.Defaults)
+        {
+            CalendarFredReleases.Add(new FredReleaseEditorViewModel(release));
+        }
+    }
+
+    /// <summary>Ustawienia kalendarza z formularza; null + komunikat błędu.</summary>
+    private CalendarSettings? TryCreateCalendar(out string? error)
+    {
+        error = null;
+        string? Check(string text, int min, int max, string what, out int value) =>
+            TryParseInt(text, min, max, out value) ? null : $"Kalendarz: {what} podaj od {min} do {max}.";
+
+        if (Check(CalendarSyncHours, 1, 168, "co ile godzin synchronizować", out var syncHours) is { } e1) { error = e1; return null; }
+        if (Check(CalendarDaysAhead, 7, 730, "liczbę dni w przód", out var daysAhead) is { } e2) { error = e2; return null; }
+        if (Check(CalendarDaysBack, 1, 3650, "liczbę dni wstecz", out var daysBack) is { } e3) { error = e3; return null; }
+        if (Check(CalendarBandOpacity, 5, 100, "krycie pasa (%)", out var bandOpacity) is { } e4) { error = e4; return null; }
+        if (Check(CalendarPastBandOpacity, 0, 100, "krycie pasa minionych (%)", out var pastOpacity) is { } e5) { error = e5; return null; }
+        if (Check(CalendarBandWidth, 6, 200, "szerokość pasa (px)", out var bandWidth) is { } e6) { error = e6; return null; }
+        if (Check(CalendarMinutesBefore, 1, 1440, "minuty przed wydarzeniem", out var before) is { } e7) { error = e7; return null; }
+        if (Check(CalendarMinutesAfter, 0, 240, "minuty po wydarzeniu", out var after) is { } e8) { error = e8; return null; }
+        if (!CalendarLeadTimes.TryParse(CalendarAlarmMinutes, out var leadMinutes))
+        {
+            error = $"Kalendarz: czasy ostrzeżeń podaj w minutach od 0 do {CalendarLeadTimes.MaxMinutes}, " +
+                    $"najwyżej {CalendarLeadTimes.MaxCount}, oddzielone przecinkami (np. 15, 5).";
+            return null;
+        }
+
+        if (Check(CalendarBlinkMinutes, 1, 240, "od ilu minut przed wydarzeniem pas miga", out var blinkMinutes) is { } e10) { error = e10; return null; }
+        if (Check(CalendarBlinkMs, 150, 2000, "tempo migania (ms)", out var blinkMs) is { } e11) { error = e11; return null; }
+        if (Check(CalendarLoopSeconds, 1, 60, "co ile sekund powtarzać dźwięk", out var loopSeconds) is { } e12) { error = e12; return null; }
+        if (!ColorUtil.TryParse(CalendarBandColor, out _))
+        {
+            error = "Kalendarz: kolor pasa podaj w formacie #RRGGBB.";
+            return null;
+        }
+
+        var releases = new List<FredReleaseSetting>();
+        foreach (var editor in CalendarFredReleases)
+        {
+            if (editor.TryCreate(out var release) is { } releaseError)
+            {
+                error = $"Kalendarz – publikacja „{editor.Name}”: {releaseError}";
+                return null;
+            }
+
+            releases.Add(release!);
+        }
+
+        var sources = new List<IcsSourceSetting>();
+        foreach (var editor in CalendarIcsSources)
+        {
+            if (string.IsNullOrWhiteSpace(editor.Name) || string.IsNullOrWhiteSpace(editor.Location))
+            {
+                error = "Kalendarz – kalendarz ICS: podaj nazwę i adres (albo usuń pusty wiersz).";
+                return null;
+            }
+
+            sources.Add(new IcsSourceSetting
+            {
+                Name = editor.Name.Trim(),
+                Location = editor.Location.Trim(),
+                Importance = Math.Clamp(editor.Importance, 1, 3),
+                Enabled = editor.Enabled,
+            });
+        }
+
+        if (sources.Select(s => s.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != sources.Count)
+        {
+            error = "Kalendarz – nazwy kalendarzy ICS muszą być różne.";
+            return null;
+        }
+
+        return new CalendarSettings
+        {
+            FredApiKey = CalendarFredApiKey.Trim(),
+            FredReleases = releases,
+            IcsSources = sources,
+            IncludeRules = CalendarIncludeRules,
+            IncludeEarnings = CalendarIncludeEarnings,
+            EarningsSymbols = [.. CalendarEarningsSymbols.Split([',', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Select(x => x.ToUpperInvariant()).Distinct()],
+            EarningsImportance = Math.Clamp(CalendarEarningsImportance, 1, 3),
+            SyncHours = syncHours,
+            DaysAhead = daysAhead,
+            DaysBack = daysBack,
+            ShowOnChart = CalendarShowOnChart,
+            BandColor = CalendarBandColor.Trim().ToUpperInvariant(),
+            BandOpacity = bandOpacity,
+            PastBandOpacity = pastOpacity,
+            BandWidth = bandWidth,
+            ShowMinutesBefore = before,
+            ShowMinutesAfter = after,
+            ChartMinImportance = Math.Clamp(CalendarChartMinImportance, 1, 3),
+            ShowPast = CalendarShowPast,
+            AlarmEnabled = CalendarAlarmEnabled,
+            AlarmMinutesBefore = leadMinutes[^1],
+            AlarmLeadMinutes = leadMinutes,
+            BlinkEnabled = CalendarBlinkEnabled,
+            BlinkMinutesBefore = blinkMinutes,
+            BlinkIntervalMs = blinkMs,
+            LoopSoundWhileBlinking = CalendarLoopSound,
+            LoopIntervalSeconds = loopSeconds,
+            AlarmMinImportance = Math.Clamp(CalendarAlarmMinImportance, 1, 3),
+            AlarmSound = string.IsNullOrWhiteSpace(CalendarAlarmSound) ? "Asterisk" : CalendarAlarmSound.Trim(),
+            AlarmInSimulation = CalendarAlarmInSimulation,
+        };
+    }
+
     // --- Poziomy poprzedniego tygodnia / miesiąca na wykresie TPO ---
     public bool PeriodLevelsEnabled { get; set; }
     public string PeriodLevelsOpacity { get; set; } = string.Empty;
@@ -502,6 +716,9 @@ public sealed class SettingsViewModel : ObservableObject
 
     /// <summary>Czy pokazywać POC.</summary>
     public bool ShowPoc { get; set; }
+
+    /// <summary>Dzień tygodnia w nagłówku profilu.</summary>
+    public bool ShowWeekday { get; set; }
 
     // --- Zegar bieżącego okresu TPO ---
     public bool TimerEnabled { get; set; }
@@ -1693,6 +1910,11 @@ public sealed class SettingsViewModel : ObservableObject
             return Fail(periodLevelsError!);
         }
 
+        if (TryCreateCalendar(out var calendarError) is not { } calendar)
+        {
+            return Fail(calendarError!);
+        }
+
         // Kolory sesji.
         if (DayColors.TryCreate(out var dayColors) is { } dayError)
         {
@@ -1863,6 +2085,7 @@ public sealed class SettingsViewModel : ObservableObject
             },
             ShowInitialBalance = ShowInitialBalance,
             ShowPoc = ShowPoc,
+            ShowWeekday = ShowWeekday,
             InitialBalancePeriods = ibPeriods,
             InventorySignificantPercent = inventoryPercent,
             Arrows = new ProfileArrowsStyle
@@ -1879,6 +2102,7 @@ public sealed class SettingsViewModel : ObservableObject
             BroadMarketChart = broadMarketChart,
             TpoAverages = tpoAverages,
             PeriodLevels = periodLevels,
+            Calendar = calendar,
             BroadMarketSymbol = broadInstrument.Symbol,
             ShowSectorStrip = ShowSectorStrip,
             SectorWeights = sectorWeights,
@@ -2307,4 +2531,52 @@ public sealed class PeriodLevelEditorViewModel : ObservableObject
         };
         return null;
     }
+}
+
+/// <summary>Edycja jednej publikacji FRED w kalendarzu.</summary>
+public sealed class FredReleaseEditorViewModel(FredReleaseSetting release) : ObservableObject
+{
+    public bool Enabled { get; set; } = release.Enabled;
+    public string Name { get; set; } = release.Name;
+    public string ReleaseId { get; set; } = release.ReleaseId.ToString(CultureInfo.InvariantCulture);
+    public string TimeEt { get; set; } = release.TimeEt;
+    public int Importance { get; set; } = release.Importance;
+
+    public string? TryCreate(out FredReleaseSetting? result)
+    {
+        result = null;
+        if (string.IsNullOrWhiteSpace(Name))
+        {
+            return "podaj nazwę.";
+        }
+
+        if (!SettingsViewModel.TryParseInt(ReleaseId, 1, 100000, out var id))
+        {
+            return "numer publikacji FRED (release_id) podaj jako liczbę.";
+        }
+
+        if (!TimeOnly.TryParseExact(TimeEt?.Trim(), "H:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
+        {
+            return "godzinę publikacji podaj w formacie GG:MM (czas ET).";
+        }
+
+        result = new FredReleaseSetting
+        {
+            Name = Name.Trim(),
+            ReleaseId = id,
+            TimeEt = time.ToString("HH:mm", CultureInfo.InvariantCulture),
+            Importance = Math.Clamp(Importance, 1, 3),
+            Enabled = Enabled,
+        };
+        return null;
+    }
+}
+
+/// <summary>Edycja jednego kalendarza ICS (Google, Outlook…).</summary>
+public sealed class IcsSourceEditorViewModel(IcsSourceSetting source) : ObservableObject
+{
+    public bool Enabled { get; set; } = source.Enabled;
+    public string Name { get; set; } = source.Name;
+    public string Location { get; set; } = source.Location;
+    public int Importance { get; set; } = source.Importance;
 }

@@ -116,6 +116,12 @@ public sealed partial class ProfileChartControl
     /// </summary>
     private string? CrosshairTimeText(Point point)
     {
+        // Kursor nad pasem wydarzenia kalendarza – jego opis.
+        if (_eventBandHits.LastOrDefault(h => point.X >= h.Left && point.X <= h.Right) is { Labels: { } labels })
+        {
+            return string.Join("  ·  ", labels);
+        }
+
         if (HitTestColumn(point) is not { } column)
         {
             return null;

@@ -84,9 +84,24 @@ public static class IbFeeds
             ? IbWebDataFeed.TestConnectionAsync(settings, instrument, TimeSpan.FromSeconds(20))
             : Tws.TestConnectionAsync(settings, instrument);
 
+    /// <summary>Terminy wyników spółek z Wall Street Horizon (tylko TWS API, wymaga subskrypcji WSH).</summary>
+    public static Task<WshEarningsResult> GetWshEarningsAsync(IbConnectionSettings settings, IReadOnlyList<string> symbols,
+        DateOnly from, DateOnly to, CancellationToken token) =>
+        settings.UseWebApi
+            ? Task.FromResult(new WshEarningsResult([], ["wyniki spółek (Wall Street Horizon) – tylko przez TWS API, nie przez IBKR Web API"]))
+            : Tws.GetWshEarningsAsync(settings, symbols, from, to, token);
+
     /// <summary>Wywołania TWS API – każde w osobnej metodzie (NoInlining), przygotowywanej dopiero przy użyciu.</summary>
     private static class Tws
     {
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        public static async Task<WshEarningsResult> GetWshEarningsAsync(IbConnectionSettings settings, IReadOnlyList<string> symbols,
+            DateOnly from, DateOnly to, CancellationToken token)
+        {
+            await using var client = new IbWshEarningsClient(settings);
+            return await client.GetEarningsAsync(symbols, from, to, token);
+        }
+
         [MethodImpl(MethodImplOptions.NoInlining)]
         public static IMarketDataFeed Create(IbConnectionSettings settings) => new IbDataFeed(settings);
 

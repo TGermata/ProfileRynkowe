@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:MarketProfile.App.Controls"
         xmlns:vm="clr-namespace:MarketProfile.App.ViewModels"
-        Title="Market Profile – TPO" Height="800" Width="1300"
+        Title="Market Profile – TPO" Height="800" Width="1300" Icon="/Assets/app.ico"
         Background="#14171C" WindowStartupLocation="CenterScreen" WindowState="Maximized"
         PreviewKeyDown="OnWindowPreviewKeyDown">
 
@@ -356,6 +356,7 @@
                                                   StoredLevelLines="{Binding StoredLevelLines}"
                                                   HiddenLevelLines="{Binding HiddenLevelLines}"
                                                   Averages="{Binding TpoAverages}"
+                                                  EventBands="{Binding EventBands}"
                                                   Appearance="{Binding Appearance}"
                                                   PeriodTimerText="{Binding PeriodTimerText}"
                                                   TempoValue="{Binding TempoValue}"
@@ -545,6 +546,10 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
+
+                                        <TextBlock Text="Kalendarz" Style="{StaticResource MenuGroup}" />
+                                        <CheckBox Content="Wydarzenia" IsChecked="{Binding ShowCalendarOnChart}"
+                                                  ToolTip="Zbliżające się wydarzenia (CPI, FOMC…) jako pomarańczowy pas za bieżącym profilem, minione – bledziej w ich profilach (Ustawienia → Kalendarz)" />
                                     </StackPanel>
                                 </WrapPanel>
                             </controls:FloatingToolPanel.Tools>
@@ -845,6 +850,128 @@
                                                      RightMarginPercent="{Binding BroadRightMargin}"
                                                      ShowDateAxis="True" />
                     </Grid>
+                </DockPanel>
+            </TabItem>
+
+            <!-- Kalendarz wydarzeń rynku USA: makro (FRED), FOMC, wygasania, święta, import ICS, własne terminy. -->
+            <TabItem x:Name="CalendarTabItem" Header="Kalendarz" Tag="calendar">
+                <DockPanel>
+                    <Border DockPanel.Dock="Top" Background="#1E2229" Padding="10,6" BorderBrush="#2C313A" BorderThickness="0,0,0,1">
+                        <StackPanel>
+                            <TextBlock Text="{Binding NextCalendarEventText}" Foreground="#FFB74D" FontSize="14" FontWeight="SemiBold" />
+                            <WrapPanel Margin="0,6,0,0">
+                                <TextBlock Text="Zakres" Foreground="#808894" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <ComboBox ItemsSource="{Binding CalendarRanges}" SelectedIndex="{Binding CalendarRangeIndex}" Width="140" />
+                                <TextBlock Text="Rodzaj" Foreground="#808894" VerticalAlignment="Center" Margin="14,0,6,0" />
+                                <ComboBox ItemsSource="{Binding CalendarCategories}" SelectedIndex="{Binding CalendarCategoryIndex}" Width="120" />
+                                <TextBlock Text="Waga od" Foreground="#808894" VerticalAlignment="Center" Margin="14,0,6,0" />
+                                <ComboBox ItemsSource="{Binding CalendarImportances}" SelectedItem="{Binding CalendarMinImportance}" Width="50" />
+                                <CheckBox Content="Pokaż ukryte" IsChecked="{Binding CalendarShowHidden}" Foreground="#C8CDD4"
+                                          VerticalAlignment="Center" Margin="14,0,0,0" />
+                                <Button Content="⟳ Synchronizuj" Command="{Binding SyncCalendarCommand}" Margin="20,0,0,0" Padding="8,2"
+                                        ToolTip="Pobiera od nowa wydarzenia ze wszystkich źródeł (reguły, FRED, kalendarze ICS). Automatycznie – co kilka godzin (Ustawienia → Kalendarz)." />
+                                <Button Content="+ Własny termin" Command="{Binding NewCalendarEventCommand}" Margin="6,0,0,0" Padding="8,2" />
+                                <Button Content="Eksport .ics" Click="OnExportCalendarClick" Margin="6,0,0,0" Padding="8,2"
+                                        ToolTip="Zapisuje wydarzenia z listy (po filtrach) do pliku .ics – do zaimportowania w Google Calendar, Outlooku albo Apple" />
+                            </WrapPanel>
+                            <TextBlock Text="{Binding CalendarStatusText}" Foreground="#808894" FontSize="11" Margin="0,5,0,0" TextWrapping="Wrap" />
+                        </StackPanel>
+                    </Border>
+
+                    <!-- Edycja: własny termin w całości; wydarzenie ze źródła – notatka i ukrycie. -->
+                    <Border DockPanel.Dock="Bottom" Background="#1E2229" Padding="10,6" BorderBrush="#2C313A" BorderThickness="0,1,0,0">
+                        <StackPanel>
+                            <TextBlock Text="{Binding EditHeader}" Foreground="#808894" FontSize="11" Margin="0,0,0,4" />
+                            <WrapPanel>
+                                <TextBlock Text="Nazwa" Foreground="#C8CDD4" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBox Text="{Binding EditTitle, UpdateSourceTrigger=PropertyChanged}" Width="260" IsEnabled="{Binding EditIsUser}" />
+                                <TextBlock Text="Data" Foreground="#C8CDD4" VerticalAlignment="Center" Margin="12,0,6,0" />
+                                <DatePicker SelectedDate="{Binding EditDate}" Width="120" IsEnabled="{Binding EditIsUser}" />
+                                <TextBlock Text="Godzina (ET)" Foreground="#C8CDD4" VerticalAlignment="Center" Margin="12,0,6,0" />
+                                <TextBox Text="{Binding EditTime, UpdateSourceTrigger=PropertyChanged}" Width="55" IsEnabled="{Binding EditIsUser}"
+                                         ToolTip="Czas Nowego Jorku (ET), GG:MM – np. 08:30" />
+                                <CheckBox Content="Cały dzień" IsChecked="{Binding EditAllDay}" IsEnabled="{Binding EditIsUser}" Foreground="#C8CDD4"
+                                          VerticalAlignment="Center" Margin="10,0,0,0" />
+                                <TextBlock Text="Waga" Foreground="#C8CDD4" VerticalAlignment="Center" Margin="12,0,6,0" />
+                                <ComboBox ItemsSource="{Binding CalendarImportances}" SelectedItem="{Binding EditImportance}" Width="50"
+                                          IsEnabled="{Binding EditIsUser}" />
+                            </WrapPanel>
+                            <WrapPanel Margin="0,5,0,0">
+                                <TextBlock Text="Notatka" Foreground="#C8CDD4" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBox Text="{Binding EditNotes, UpdateSourceTrigger=PropertyChanged}" Width="420" />
+                                <CheckBox Content="Ukryte" IsChecked="{Binding EditHidden}" Foreground="#C8CDD4" VerticalAlignment="Center" Margin="12,0,0,0"
+                                          ToolTip="Ukryte wydarzenie nie jest pokazywane na liście, na wykresie ani w alarmach (zostaje ukryte po synchronizacji)" />
+                                <Button Content="Zapisz" Command="{Binding SaveCalendarEventCommand}" Margin="16,0,0,0" Padding="12,2" />
+                                <Button Content="Usuń" Command="{Binding DeleteCalendarEventCommand}" Margin="6,0,0,0" Padding="12,2"
+                                        ToolTip="Własny termin – usuwa; wydarzenie ze źródła – ukrywa (inaczej wróciłoby przy synchronizacji)" />
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+
+                    <DataGrid ItemsSource="{Binding CalendarRows}" SelectedItem="{Binding SelectedCalendarRow, Mode=TwoWay}"
+                              AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
+                              CanUserReorderColumns="False" SelectionMode="Single" Background="#14171C" AlternationCount="2"
+                              Foreground="#C8CDD4" BorderThickness="0" HorizontalGridLinesBrush="#262B33" FontSize="13">
+                        <DataGrid.Resources>
+                            <Style TargetType="DataGridColumnHeader">
+                                <Setter Property="Background" Value="#1E2229" />
+                                <Setter Property="Foreground" Value="#808894" />
+                                <Setter Property="Padding" Value="10,5" />
+                                <Setter Property="BorderBrush" Value="#2C313A" />
+                                <Setter Property="BorderThickness" Value="0,0,1,1" />
+                            </Style>
+                            <Style TargetType="DataGridCell">
+                                <Setter Property="BorderThickness" Value="0" />
+                                <Setter Property="Padding" Value="10,3" />
+                                <Setter Property="Background" Value="Transparent" />
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="DataGridCell">
+                                            <Border Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
+                                                <ContentPresenter />
+                                            </Border>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                                <Style.Triggers>
+                                    <Trigger Property="IsSelected" Value="True">
+                                        <Setter Property="Background" Value="#24405F" />
+                                    </Trigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.Resources>
+                        <DataGrid.RowStyle>
+                            <Style TargetType="DataGridRow">
+                                <Setter Property="Background" Value="#181C22" />
+                                <Style.Triggers>
+                                    <Trigger Property="AlternationIndex" Value="1">
+                                        <Setter Property="Background" Value="#1C2027" />
+                                    </Trigger>
+                                    <!-- Ważne (★★★) – pomarańczowe; minione i ukryte – przygaszone. -->
+                                    <DataTrigger Binding="{Binding IsHigh}" Value="True">
+                                        <Setter Property="Foreground" Value="#FFB74D" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsPast}" Value="True">
+                                        <Setter Property="Foreground" Value="#5A626E" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsHidden}" Value="True">
+                                        <Setter Property="FontStyle" Value="Italic" />
+                                        <Setter Property="Foreground" Value="#5A626E" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </DataGrid.RowStyle>
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Data" Binding="{Binding Date}" Width="130" />
+                            <DataGridTextColumn Header="Godzina (ET)" Binding="{Binding TimeEt}" Width="100" />
+                            <DataGridTextColumn Header="Czas lokalny" Binding="{Binding TimeLocal}" Width="95" />
+                            <DataGridTextColumn Header="Kiedy" Binding="{Binding Countdown}" Width="120" />
+                            <DataGridTextColumn Header="Wydarzenie" Binding="{Binding Title}" Width="*" />
+                            <DataGridTextColumn Header="Rodzaj" Binding="{Binding Category}" Width="100" />
+                            <DataGridTextColumn Header="Waga" Binding="{Binding Stars}" Width="60" />
+                            <DataGridTextColumn Header="Źródło" Binding="{Binding Source}" Width="110" />
+                        </DataGrid.Columns>
+                    </DataGrid>
                 </DockPanel>
             </TabItem>
         </TabControl>

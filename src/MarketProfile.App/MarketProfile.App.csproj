@@ -13,6 +13,14 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- Ikona aplikacji (plik .exe, pasek zadań, okna bez własnej ikony): profil rynkowy – VA, POC, Initial Balance. -->
+    <ApplicationIcon>Assets/app.ico</ApplicationIcon>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets/app.ico" />
+    <!-- Dźwięki aplikacji (Kenney, CC0) – do katalogu data\sounds obok bazy; tam też trafiają dźwięki użytkownika. -->
+    <None Include="Sounds/**" Link="data/sounds/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 
 </Project>

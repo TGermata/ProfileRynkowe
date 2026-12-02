@@ -1,0 +1,211 @@
+using System.Globalization;
+using MarketProfile.Core.Calendar;
+using MarketProfile.DataFeed.Storage;
+using Microsoft.Data.Sqlite;
+
+namespace MarketProfile.DataFeed.Calendar;
+
+/// <summary>
+/// Kalendarz wydarzeń aplikacji – tabela <c>calendar_events</c> w głównej bazie. Wydarzenia ze źródeł (FRED, reguły,
+/// ICS, IB) są synchronizowane per źródło (<see cref="ReplaceSource"/>), własne terminy użytkownika – zapisywane osobno.
+/// Ukrycie (<c>hidden</c>) i notatki użytkownika przeżywają kolejne synchronizacje.
+/// </summary>
+public sealed class CalendarStore
+{
+    private readonly string _connectionString;
+
+    public CalendarStore(string filePath)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
+        _connectionString = new SqliteConnectionStringBuilder { DataSource = filePath, Pooling = false }.ToString();
+
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            CREATE TABLE IF NOT EXISTS calendar_events (
+                id         TEXT    NOT NULL PRIMARY KEY,   -- źródło:identyfikator (własne: user:GUID)
+                source     TEXT    NOT NULL,               -- rules / fred / ics:<nazwa> / wsh / user
+                title      TEXT    NOT NULL,
+                category   TEXT    NOT NULL,               -- Macro / Fomc / Expiration / Earnings / Holiday / EarlyClose / User / Imported
+                importance INTEGER NOT NULL,               -- 1–3
+                start_ms   INTEGER NOT NULL,               -- początek, ms od 1970 (UTC)
+                end_ms     INTEGER,                        -- koniec (opcjonalnie)
+                all_day    INTEGER NOT NULL,
+                symbol     TEXT,
+                notes      TEXT    NOT NULL DEFAULT '',
+                hidden     INTEGER NOT NULL DEFAULT 0,
+                updated_at TEXT    NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS ix_calendar_events_start ON calendar_events (start_ms);
+            """;
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Kalendarz w głównej bazie danych rynkowych.</summary>
+    public static string DefaultPath => MarketDataStore.DefaultPath;
+
+    /// <summary>
+    /// Synchronizacja źródła: wydarzenia źródła z okna [from, to] zastępowane podanymi (nowe dodane, zmienione
+    /// nadpisane, nieobecne w źródle usunięte). Ukrycie i notatki istniejących wydarzeń zostają. Zwraca liczbę wydarzeń.
+    /// </summary>
+    public int ReplaceSource(string source, IEnumerable<MarketEvent> events, DateTimeOffset from, DateTimeOffset to)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+
+        var ids = new HashSet<string>();
+        using (var upsert = connection.CreateCommand())
+        {
+            upsert.CommandText = """
+                INSERT INTO calendar_events (id, source, title, category, importance, start_ms, end_ms, all_day, symbol, notes, hidden, updated_at)
+                VALUES ($id, $src, $t, $c, $imp, $s, $e, $ad, $sym, '', 0, $u)
+                ON CONFLICT (id) DO UPDATE SET
+                    source = excluded.source, title = excluded.title, category = excluded.category,
+                    importance = excluded.importance, start_ms = excluded.start_ms, end_ms = excluded.end_ms,
+                    all_day = excluded.all_day, symbol = excluded.symbol, updated_at = excluded.updated_at
+                """;
+            var now = DateTimeOffset.UtcNow.ToString("o", CultureInfo.InvariantCulture);
+            foreach (var e in events)
+            {
+                upsert.Parameters.Clear();
+                AddEvent(upsert, e with { Source = source }, now);
+                upsert.ExecuteNonQuery();
+                ids.Add(e.Id);
+            }
+        }
+
+        // Wydarzenia źródła z okna synchronizacji, których źródło już nie podaje (przesunięte / odwołane).
+        var stale = new List<string>();
+        using (var select = connection.CreateCommand())
+        {
+            select.CommandText = "SELECT id FROM calendar_events WHERE source = $src AND start_ms >= $from AND start_ms <= $to";
+            select.Parameters.AddWithValue("$src", source);
+            select.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+            select.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                var id = reader.GetString(0);
+                if (!ids.Contains(id))
+                {
+                    stale.Add(id);
+                }
+            }
+        }
+
+        using (var delete = connection.CreateCommand())
+        {
+            delete.CommandText = "DELETE FROM calendar_events WHERE id = $id";
+            var pId = delete.Parameters.Add("$id", SqliteType.Text);
+            foreach (var id in stale)
+            {
+                pId.Value = id;
+                delete.ExecuteNonQuery();
+            }
+        }
+
+        transaction.Commit();
+        return ids.Count;
+    }
+
+    /// <summary>Zapisuje (dodaje albo zmienia) wydarzenie w całości – własny termin użytkownika.</summary>
+    public void Save(MarketEvent e)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            INSERT OR REPLACE INTO calendar_events (id, source, title, category, importance, start_ms, end_ms, all_day, symbol, notes, hidden, updated_at)
+            VALUES ($id, $src, $t, $c, $imp, $s, $e, $ad, $sym, $n, $h, $u)
+            """;
+        AddEvent(command, e, DateTimeOffset.UtcNow.ToString("o", CultureInfo.InvariantCulture));
+        command.Parameters.AddWithValue("$n", e.Notes);
+        command.Parameters.AddWithValue("$h", e.Hidden ? 1 : 0);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Zmienia tylko ukrycie i notatkę (wydarzenia ze źródeł).</summary>
+    public void SetUserFields(string id, bool hidden, string notes)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE calendar_events SET hidden = $h, notes = $n WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        command.Parameters.AddWithValue("$h", hidden ? 1 : 0);
+        command.Parameters.AddWithValue("$n", notes);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Usuwa wszystkie wydarzenia źródła. Zwraca liczbę usuniętych.</summary>
+    public int DeleteSource(string source)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM calendar_events WHERE source = $src";
+        command.Parameters.AddWithValue("$src", source);
+        return command.ExecuteNonQuery();
+    }
+
+    /// <summary>Usuwa wydarzenie.</summary>
+    public void Delete(string id)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "DELETE FROM calendar_events WHERE id = $id";
+        command.Parameters.AddWithValue("$id", id);
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>Wydarzenia z zakresu [from, to] (także ukryte), rosnąco wg czasu.</summary>
+    public IReadOnlyList<MarketEvent> Read(DateTimeOffset from, DateTimeOffset to)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT id, source, title, category, importance, start_ms, end_ms, all_day, symbol, notes, hidden
+            FROM calendar_events WHERE start_ms >= $from AND start_ms <= $to ORDER BY start_ms, importance DESC
+            """;
+        command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
+
+        var result = new List<MarketEvent>();
+        using var reader = command.ExecuteReader();
+        while (reader.Read())
+        {
+            result.Add(new MarketEvent(
+                reader.GetString(0),
+                reader.GetString(1),
+                reader.GetString(2),
+                Enum.TryParse<MarketEventCategory>(reader.GetString(3), out var category) ? category : MarketEventCategory.Imported,
+                reader.GetInt32(4),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)),
+                reader.IsDBNull(6) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6)),
+                reader.GetInt64(7) != 0,
+                reader.IsDBNull(8) ? null : reader.GetString(8),
+                reader.GetString(9),
+                reader.GetInt64(10) != 0));
+        }
+
+        return result;
+    }
+
+    private static void AddEvent(SqliteCommand command, MarketEvent e, string updatedAt)
+    {
+        command.Parameters.AddWithValue("$id", e.Id);
+        command.Parameters.AddWithValue("$src", e.Source);
+        command.Parameters.AddWithValue("$t", e.Title);
+        command.Parameters.AddWithValue("$c", e.Category.ToString());
+        command.Parameters.AddWithValue("$imp", Math.Clamp(e.Importance, 1, 3));
+        command.Parameters.AddWithValue("$s", e.Start.ToUnixTimeMilliseconds());
+        command.Parameters.AddWithValue("$e", (object?)e.End?.ToUnixTimeMilliseconds() ?? DBNull.Value);
+        command.Parameters.AddWithValue("$ad", e.AllDay ? 1 : 0);
+        command.Parameters.AddWithValue("$sym", (object?)e.Symbol ?? DBNull.Value);
+        command.Parameters.AddWithValue("$u", updatedAt);
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(_connectionString);
+        connection.Open();
+        return connection;
+    }
+}
