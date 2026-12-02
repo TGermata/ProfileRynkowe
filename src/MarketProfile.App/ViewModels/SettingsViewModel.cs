@@ -113,6 +113,7 @@ public sealed class SettingsViewModel : ObservableObject
         // Wykres D/W/M.
         LoadCandleChart(settings.CandleChart);
         LoadTpoAverages(settings.TpoAverages);
+        LoadPeriodLevels(settings.PeriodLevels);
         // Szeroki rynek: tylko indeksy (świece wyłącznie z sesji kasowej).
         BroadMarketSymbol = settings.BroadMarketSymbol;
         BroadMarketOptions = settings.Instruments.Concat(Instrument.BuiltIn)
@@ -353,6 +354,49 @@ public sealed class SettingsViewModel : ObservableObject
         };
     }
 
+    // --- Poziomy poprzedniego tygodnia / miesiąca na wykresie TPO ---
+    public bool PeriodLevelsEnabled { get; set; }
+    public string PeriodLevelsOpacity { get; set; } = string.Empty;
+
+    /// <summary>Cztery poziomy (M_LAST_HIGH, M_LAST_LOW, W_LAST_HIGH, W_LAST_LOW) – stała lista.</summary>
+    public ObservableCollection<PeriodLevelEditorViewModel> PeriodLevelEditors { get; } = [];
+
+    private void LoadPeriodLevels(PeriodLevelsSettings settings)
+    {
+        PeriodLevelsEnabled = settings.Enabled;
+        PeriodLevelsOpacity = ToText(settings.Opacity);
+        PeriodLevelEditors.Clear();
+        foreach (var level in settings.Ordered)
+        {
+            PeriodLevelEditors.Add(new PeriodLevelEditorViewModel(level));
+        }
+    }
+
+    /// <summary>Poziomy W/M z formularza; null + komunikat błędu, gdy coś jest niepoprawne.</summary>
+    private PeriodLevelsSettings? TryCreatePeriodLevels(out string? error)
+    {
+        error = null;
+        if (!TryParseInt(PeriodLevelsOpacity, 10, 100, out var opacity))
+        {
+            error = "Poziomy W/M: krycie podaj w procentach od 10 do 100.";
+            return null;
+        }
+
+        var levels = new List<PeriodLevelStyle>();
+        foreach (var editor in PeriodLevelEditors)
+        {
+            if (editor.TryCreate(out var level) is { } levelError)
+            {
+                error = $"Poziomy W/M – {editor.Title}: {levelError}";
+                return null;
+            }
+
+            levels.Add(level!);
+        }
+
+        return new PeriodLevelsSettings { Enabled = PeriodLevelsEnabled, Opacity = opacity, Levels = levels };
+    }
+
     /// <summary>Dodaje nową średnią (kolejny okres i kolor z palety).</summary>
     public void AddMovingAverage()
     {
@@ -373,6 +417,7 @@ public sealed class SettingsViewModel : ObservableObject
     {
         LoadCandleChart(new CandleChartStyle());
         LoadTpoAverages(new TpoAveragesStyle());
+        LoadPeriodLevels(new PeriodLevelsSettings());
         OnPropertyChanged(string.Empty);
     }
 
@@ -1643,6 +1688,11 @@ public sealed class SettingsViewModel : ObservableObject
             return Fail(tpoAveragesError!);
         }
 
+        if (TryCreatePeriodLevels(out var periodLevelsError) is not { } periodLevels)
+        {
+            return Fail(periodLevelsError!);
+        }
+
         // Kolory sesji.
         if (DayColors.TryCreate(out var dayColors) is { } dayError)
         {
@@ -1828,6 +1878,7 @@ public sealed class SettingsViewModel : ObservableObject
             CandleChart = candleChart,
             BroadMarketChart = broadMarketChart,
             TpoAverages = tpoAverages,
+            PeriodLevels = periodLevels,
             BroadMarketSymbol = broadInstrument.Symbol,
             ShowSectorStrip = ShowSectorStrip,
             SectorWeights = sectorWeights,
@@ -2157,4 +2208,103 @@ public enum WebApiKeyFile
     Signature,
     Encryption,
     DhParam,
+}
+
+/// <summary>Edycja jednego poziomu poprzedniego tygodnia / miesiąca na wykresie TPO (wiersz jak przy średnich).</summary>
+public sealed class PeriodLevelEditorViewModel : ObservableObject
+{
+    private readonly PeriodLevelKind _kind;
+    private TpoAverageShape _shape;
+
+    public PeriodLevelEditorViewModel(PeriodLevelStyle style)
+    {
+        _kind = style.Kind;
+        ShowOnTpo = style.ShowOnTpo;
+        Label = style.Label;
+        Color = style.Color;
+        LineStyle = style.LineStyle;
+        Thickness = style.Thickness.ToString(CultureInfo.InvariantCulture);
+        _shape = style.Shape;
+        BandHeight = style.BandHeight.ToString(CultureInfo.InvariantCulture);
+        BandOpacity = style.BandOpacity.ToString(CultureInfo.InvariantCulture);
+        Blink = style.Blink;
+    }
+
+    /// <summary>Nazwa poziomu w tabeli, np. „M_LAST_HIGH”.</summary>
+    public string Title => _kind.DefaultName();
+
+    /// <summary>Opis domyślny – podpowiedź przy pustym polu opisu.</summary>
+    public string DefaultLabel => _kind.DefaultName();
+
+    public bool ShowOnTpo { get; set; }
+
+    /// <summary>Własny opis linii (pusty = domyślny).</summary>
+    public string Label { get; set; }
+
+    public string Color { get; set; }
+    public LineStyle LineStyle { get; set; }
+
+    /// <summary>Grubość w pikselach – ułamki dozwolone (np. 0.75).</summary>
+    public string Thickness { get; set; }
+
+    /// <summary>Linia albo pasek.</summary>
+    public TpoAverageShape Shape
+    {
+        get => _shape;
+        set
+        {
+            if (SetProperty(ref _shape, value))
+            {
+                OnPropertyChanged(nameof(IsBand));
+                OnPropertyChanged(nameof(IsLine));
+            }
+        }
+    }
+
+    public bool IsBand => _shape == TpoAverageShape.Band;
+    public bool IsLine => _shape == TpoAverageShape.Line;
+    public string BandHeight { get; set; }
+    public string BandOpacity { get; set; }
+    public bool Blink { get; set; }
+
+    /// <summary>Poziom z formularza; zwraca opis błędu albo null.</summary>
+    public string? TryCreate(out PeriodLevelStyle? style)
+    {
+        style = null;
+        if (!ColorUtil.TryParse(Color, out _))
+        {
+            return "kolor podaj w formacie #RRGGBB.";
+        }
+
+        if (!double.TryParse(Thickness?.Trim().Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var thickness)
+            || thickness < 0.5 || thickness > 10)
+        {
+            return "grubość podaj w pikselach od 0.5 do 10 (np. 0.75).";
+        }
+
+        if (!SettingsViewModel.TryParseInt(BandHeight, 2, 60, out var bandHeight))
+        {
+            return "szerokość paska podaj w pikselach od 2 do 60.";
+        }
+
+        if (!SettingsViewModel.TryParseInt(BandOpacity, 5, 100, out var bandOpacity))
+        {
+            return "krycie paska podaj w procentach od 5 do 100.";
+        }
+
+        style = new PeriodLevelStyle
+        {
+            Kind = _kind,
+            ShowOnTpo = ShowOnTpo,
+            Label = Label?.Trim() ?? string.Empty,
+            Color = Color.Trim().ToUpperInvariant(),
+            LineStyle = LineStyle,
+            Thickness = Math.Round(thickness, 2),
+            Shape = Shape,
+            BandHeight = bandHeight,
+            BandOpacity = bandOpacity,
+            Blink = Blink,
+        };
+        return null;
+    }
 }

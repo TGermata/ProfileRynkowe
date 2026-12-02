@@ -1301,6 +1301,10 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             RunSafely(LoadDailyBarsAsync());
         }
+        else if (!instrumentChanged)
+        {
+            UpdateTpoAverages(); // nowy wygląd średnich / poziomów W/M od razu, także bez napływu danych
+        }
 
         if (instrumentChanged)
         {

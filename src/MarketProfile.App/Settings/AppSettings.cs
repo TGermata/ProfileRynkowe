@@ -261,7 +261,8 @@ public sealed record AppSettings
     /// w trybie „Kasowa” albo średnim na wykresie TPO liczonym z sesji kasowej.
     /// </summary>
     [JsonIgnore]
-    public bool NeedsCashSeries => CandleChart.CashSessionOnly || (TpoAverages.Enabled && !TpoAverages.IncludeNightSession);
+    public bool NeedsCashSeries => CandleChart.CashSessionOnly || (TpoAverages.Enabled && !TpoAverages.IncludeNightSession) ||
+                                   PeriodLevels.Enabled;
 
     /// <summary>Ile dni danych testowych generować do bazy.</summary>
     public int TestDataDays { get; init; } = 5;
@@ -330,6 +331,9 @@ public sealed record AppSettings
 
     /// <summary>Średnie dzienne (wartości „na dziś”) jako linie na wykresie TPO.</summary>
     public TpoAveragesStyle TpoAverages { get; init; } = new();
+
+    /// <summary>Poziomy HIGH / LOW poprzedniego tygodnia i miesiąca (sesja kasowa) jako linie na wykresie TPO.</summary>
+    public PeriodLevelsSettings PeriodLevels { get; init; } = new();
 
     /// <summary>Zakładka „Szeroki rynek”: dzienny wykres rynku szerokiego (SPX) – kolory świec i średnie kroczące.</summary>
     public BroadMarketChartStyle BroadMarketChart { get; init; } = new();
@@ -1073,6 +1077,90 @@ public sealed record TpoAveragesStyle
 
     /// <summary>Tempo migania – czas jednej fazy (widoczna / wygaszona) w milisekundach.</summary>
     public int BlinkIntervalMs { get; init; } = 500;
+}
+
+/// <summary>
+/// Poziomy HIGH / LOW poprzedniego tygodnia i miesiąca (M_LAST_HIGH, M_LAST_LOW, W_LAST_HIGH, W_LAST_LOW) ze świec
+/// sesji kasowej, rysowane na wykresie TPO jak średnie dzienne. Opis po stronie, czcionka, krycie, wartość w opisie,
+/// cena na osi i miganie – wspólne ze średnimi (<see cref="TpoAveragesStyle"/>).
+/// </summary>
+public sealed record PeriodLevelsSettings
+{
+    /// <summary>Czy rysować poziomy na wykresie TPO (wszystkie naraz).</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>Krycie linii i opisów wszystkich poziomów (%) – jak krycie średnich.</summary>
+    public int Opacity { get; init; } = 85;
+
+    /// <summary>Styl każdego poziomu (brakujące rodzaje – styl domyślny, patrz <see cref="For"/>).</summary>
+    public IReadOnlyList<PeriodLevelStyle> Levels { get; init; } = [.. Core.PeriodLevels.All.Select(PeriodLevelStyle.Default)];
+
+    /// <summary>Styl poziomu danego rodzaju (z ustawień albo domyślny).</summary>
+    public PeriodLevelStyle For(PeriodLevelKind kind) =>
+        Levels.FirstOrDefault(l => l.Kind == kind) ?? PeriodLevelStyle.Default(kind);
+
+    /// <summary>Wszystkie cztery poziomy w stałej kolejności (M HIGH, M LOW, W HIGH, W LOW).</summary>
+    [JsonIgnore]
+    public IReadOnlyList<PeriodLevelStyle> Ordered => [.. Core.PeriodLevels.All.Select(For)];
+}
+
+/// <summary>Wygląd jednego poziomu poprzedniego okresu na wykresie TPO (pola jak przy średniej na TPO).</summary>
+public sealed record PeriodLevelStyle
+{
+    /// <summary>Kolor domyślny poziomów miesięcznych (fiolet – inny niż żółte SMA i czerwone linie profilu).</summary>
+    public const string DefaultMonthColor = "#B388FF";
+
+    /// <summary>Kolor domyślny poziomów tygodniowych (zieleń – nieużywana na wykresie TPO).</summary>
+    public const string DefaultWeekColor = "#81C784";
+
+    /// <summary>Który poziom.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<PeriodLevelKind>))]
+    public PeriodLevelKind Kind { get; init; }
+
+    /// <summary>Czy rysować ten poziom.</summary>
+    public bool ShowOnTpo { get; init; } = true;
+
+    /// <summary>Opis linii; pusty = domyślny (np. „M_LAST_HIGH”).</summary>
+    public string Label { get; init; } = string.Empty;
+
+    /// <summary>Kolor (#RRGGBB).</summary>
+    public string Color { get; init; } = DefaultWeekColor;
+
+    /// <summary>Styl linii.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<LineStyle>))]
+    public LineStyle LineStyle { get; init; } = LineStyle.Solid;
+
+    /// <summary>Grubość linii w pikselach (ułamki dozwolone – domyślnie cieńsza od średnich).</summary>
+    public double Thickness { get; init; } = 0.75;
+
+    /// <summary>Linia albo wąski pasek.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<TpoAverageShape>))]
+    public TpoAverageShape Shape { get; init; } = TpoAverageShape.Line;
+
+    /// <summary>Szerokość (wysokość) paska w pikselach.</summary>
+    public int BandHeight { get; init; } = 6;
+
+    /// <summary>Krycie paska w procentach.</summary>
+    public int BandOpacity { get; init; } = 30;
+
+    /// <summary>Czy miga, gdy cena zbliży się do poziomu.</summary>
+    public bool Blink { get; init; } = true;
+
+    /// <summary>Opis linii (własny albo domyślny).</summary>
+    [JsonIgnore]
+    public string EffectiveLabel => string.IsNullOrWhiteSpace(Label) ? Kind.DefaultName() : Label.Trim();
+
+    /// <summary>Styl domyślny poziomu: miesiąc – fiolet 1 px, tydzień – zieleń 0.75 px; linia ciągła.</summary>
+    public static PeriodLevelStyle Default(PeriodLevelKind kind)
+    {
+        var month = kind.Interval() == BarInterval.Month;
+        return new PeriodLevelStyle
+        {
+            Kind = kind,
+            Color = month ? DefaultMonthColor : DefaultWeekColor,
+            Thickness = month ? 1.0 : 0.75,
+        };
+    }
 }
 
 /// <summary>Położenie wskaźnika tempa budowania TPO na wykresie.</summary>

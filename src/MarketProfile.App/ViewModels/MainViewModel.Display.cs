@@ -30,6 +30,7 @@ public sealed class SmaToggle(string label, int index, Func<int, bool> get, Acti
 public sealed partial class MainViewModel
 {
     private IReadOnlyList<SmaToggle>? _smaToggles;
+    private IReadOnlyList<SmaToggle>? _periodLevelToggles;
 
     // --- Profil ---
 
@@ -157,6 +158,44 @@ public sealed partial class MainViewModel
             SetAverageOnTpo)),
     ];
 
+    // --- Poziomy poprzedniego tygodnia / miesiąca ---
+
+    /// <summary>Poziomy W_LAST_* / M_LAST_* na wykresie TPO – wszystkie naraz.</summary>
+    public bool ShowPeriodLevels
+    {
+        get => _settings.PeriodLevels.Enabled;
+        set
+        {
+            if (value != _settings.PeriodLevels.Enabled)
+            {
+                var needed = !_settings.NeedsCashSeries;
+                SaveDisplaySettings(_settings with { PeriodLevels = _settings.PeriodLevels with { Enabled = value } });
+                if (needed && _settings.NeedsCashSeries)
+                {
+                    _nextCandleIbRefresh = null; // seria kasowa W/M potrzebna od teraz – pobranie przy najbliższej okazji
+                }
+
+                UpdateTpoAverages();
+                OnPropertyChanged();
+            }
+        }
+    }
+
+    /// <summary>Przełączniki poszczególnych poziomów (M_LAST_HIGH, M_LAST_LOW, W_LAST_HIGH, W_LAST_LOW).</summary>
+    public IReadOnlyList<SmaToggle> PeriodLevelToggles => _periodLevelToggles ??=
+    [
+        .. _settings.PeriodLevels.Ordered.Select((level, index) => new SmaToggle(level.EffectiveLabel, index,
+            i => _settings.PeriodLevels.Ordered[i].ShowOnTpo, SetPeriodLevelOnTpo)),
+    ];
+
+    private void SetPeriodLevelOnTpo(int index, bool visible)
+    {
+        var levels = _settings.PeriodLevels.Ordered.ToList();
+        levels[index] = levels[index] with { ShowOnTpo = visible };
+        SaveDisplaySettings(_settings with { PeriodLevels = _settings.PeriodLevels with { Levels = levels } });
+        UpdateTpoAverages();
+    }
+
     // --- Panel ---
 
     /// <summary>Czy menu „Wyświetlanie” jest zwinięte – zapamiętywane.</summary>
@@ -199,6 +238,7 @@ public sealed partial class MainViewModel
     private void NotifyDisplayOptions()
     {
         _smaToggles = null;
+        _periodLevelToggles = null;
         foreach (var name in new[]
                  {
                      nameof(ShowInitialBalance), nameof(ShowOpenArrow), nameof(ShowCloseArrow), nameof(ShowPeriodVolume),
@@ -206,6 +246,7 @@ public sealed partial class MainViewModel
                      nameof(NotesStyle), nameof(ShowHalfback), nameof(ShowSettle), nameof(ShowPullback), nameof(ShowNoteText),
                      nameof(OvernightLevelsLastDay), nameof(OvernightLevelsAllDays), nameof(OvernightLevelsNone),
                      nameof(ShowTpoAverages), nameof(TpoAverageToggles),
+                     nameof(ShowPeriodLevels), nameof(PeriodLevelToggles),
                  })
         {
             OnPropertyChanged(name);

@@ -31,47 +31,69 @@ public sealed record TpoAverageOverlay(
     /// <summary>
     /// Buduje linie dla podanych wartości średnich (okres → wartość; brak wartości = za mało świec – bez linii).
     /// </summary>
+    /// <param name="periodLevels">Poziomy poprzedniego tygodnia / miesiąca (rodzaj → cena; brak = bez linii).</param>
     public static TpoAverageOverlay Create(TpoAveragesStyle style, IReadOnlyList<MovingAverageStyle> averages,
-        Func<int, decimal?> valueFor, decimal tickSize, decimal lastPrice)
+        Func<int, decimal?> valueFor, decimal tickSize, decimal lastPrice,
+        PeriodLevelsSettings? periodLevels = null, Func<PeriodLevelKind, decimal?>? periodValueFor = null)
     {
-        if (!style.Enabled)
+        var lines = new List<TpoAverageLine>();
+        var factory = new LineFactory(style, tickSize, lastPrice);
+        if (style.Enabled)
         {
-            return Empty;
+            foreach (var average in averages.Where(a => a.ShowOnTpo && a.Period >= 1))
+            {
+                if (valueFor(average.Period) is { } value)
+                {
+                    lines.Add(factory.Create(average.Period, value, average.EffectiveTpoLabel, average.EffectiveTpoColor, style.Opacity,
+                        Math.Clamp(average.TpoThickness, 1, 10), average.TpoLineStyle, average.TpoShape,
+                        average.TpoBandHeight, average.TpoBandOpacity, average.TpoBlink));
+                }
+            }
         }
 
-        var opacity = Math.Clamp(style.Opacity, 10, 100);
-        var lines = new List<TpoAverageLine>();
-        var blinkDistance = Math.Clamp(style.BlinkDistanceTicks, 1, 400) * tickSize;
-        foreach (var average in averages.Where(a => a.ShowOnTpo && a.Period >= 1))
+        if (periodLevels is { Enabled: true } && periodValueFor is not null)
         {
-            if (valueFor(average.Period) is not { } value)
+            foreach (var level in periodLevels.Ordered.Where(l => l.ShowOnTpo))
             {
-                continue;
+                if (periodValueFor(level.Kind) is { } value)
+                {
+                    lines.Add(factory.Create(0, value, level.EffectiveLabel, level.Color, periodLevels.Opacity,
+                        Math.Clamp(level.Thickness, 0.5, 10), level.LineStyle, level.Shape,
+                        level.BandHeight, level.BandOpacity, level.Blink));
+                }
             }
+        }
 
-            var color = average.EffectiveTpoColor;
-            var brush = Frozen(ColorUtil.ToBrush(color, opacity, "#F0C030"));
-            var pen = Frozen(new Pen(brush, Math.Clamp(average.TpoThickness, 1, 10))
-            {
-                DashStyle = ChartStyle.ToDashStyle(average.TpoLineStyle),
-            });
-            var label = average.EffectiveTpoLabel;
+        return lines.Count == 0
+            ? Empty
+            : new TpoAverageOverlay(lines, style.LabelPosition, style.ShowAxisLabel, Math.Clamp(style.FontSize, 7, 24),
+                Math.Clamp(style.BlinkIntervalMs, 150, 2000));
+    }
+
+    /// <summary>Buduje linię poziomu (pióro, pasek, opis z wartością, miganie) ze wspólnych ustawień opisu.</summary>
+    private sealed class LineFactory(TpoAveragesStyle style, decimal tickSize, decimal lastPrice)
+    {
+        private readonly decimal _blinkDistance = Math.Clamp(style.BlinkDistanceTicks, 1, 400) * tickSize;
+
+        /// <param name="opacity">Krycie linii i opisu (%).</param>
+        public TpoAverageLine Create(int period, decimal value, string label, string color, int opacity, double thickness,
+            LineStyle lineStyle, TpoAverageShape shape, int bandHeight, int bandOpacity, bool blink)
+        {
+            var brush = Frozen(ColorUtil.ToBrush(color, Math.Clamp(opacity, 10, 100), "#F0C030"));
+            var pen = Frozen(new Pen(brush, thickness) { DashStyle = ChartStyle.ToDashStyle(lineStyle) });
             if (style.ShowValueInLabel)
             {
                 label += " " + PriceFormat.Format(value, tickSize);
             }
 
-            var band = average.TpoShape == TpoAverageShape.Band;
-            lines.Add(new TpoAverageLine(average.Period, value, label, pen, brush,
+            var band = shape == TpoAverageShape.Band;
+            return new TpoAverageLine(period, value, label, pen, brush,
                 Frozen(ColorUtil.ToBrush(color, 100, "#F0C030")),
-                band ? Math.Clamp(average.TpoBandHeight, 2, 60) : 0,
-                band ? Frozen(ColorUtil.ToBrush(color, Math.Clamp(average.TpoBandOpacity, 5, 100), "#F0C030")) : null,
-                // Cena zbliżyła się do średniej – linia miga (jeśli włączone w ustawieniach).
-                style.BlinkEnabled && average.TpoBlink && Math.Abs(lastPrice - value) <= blinkDistance));
+                band ? Math.Clamp(bandHeight, 2, 60) : 0,
+                band ? Frozen(ColorUtil.ToBrush(color, Math.Clamp(bandOpacity, 5, 100), "#F0C030")) : null,
+                // Cena zbliżyła się do poziomu – linia miga (jeśli włączone w ustawieniach).
+                style.BlinkEnabled && blink && Math.Abs(lastPrice - value) <= _blinkDistance);
         }
-
-        return new TpoAverageOverlay(lines, style.LabelPosition, style.ShowAxisLabel, Math.Clamp(style.FontSize, 7, 24),
-            Math.Clamp(style.BlinkIntervalMs, 150, 2000));
     }
 
     /// <summary>Czy dwie nakładki rysują to samo (żeby nie odświeżać wykresu bez potrzeby).</summary>

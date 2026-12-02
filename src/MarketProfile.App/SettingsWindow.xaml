@@ -1015,6 +1015,76 @@
                                            Text="Poziom każdej średniej z listy powyżej (wykres dzienny) na dziś: N−1 ostatnich zamknięć dziennych + bieżąca cena jako dzisiejsze zamknięcie. Linia przez cały wykres TPO w kolorze średniej – widać, kiedy cena zbliża się do znaczącej średniej. Pusty opis = automatyczny, np. „SMA20 D”. Rodzaj „Pasek” – półprzezroczysta strefa wokół średniej, np. 6 px przy kryciu 30%. Kolor domyślnie jak na wykresie dziennym. W symulacji – na dzień i cenę symulacji." />
                             </StackPanel>
                         </GroupBox>
+
+                        <GroupBox Header="Poziomy poprzedniego tygodnia / miesiąca na wykresie TPO">
+                            <StackPanel>
+                                <CheckBox Content="Rysuj HIGH / LOW poprzedniego tygodnia i miesiąca (świece sesji kasowej)" IsChecked="{Binding PeriodLevelsEnabled}" />
+                                <StackPanel IsEnabled="{Binding PeriodLevelsEnabled}">
+                                    <!-- Nagłówek kolumn – jak w tabeli średnich. -->
+                                    <Grid Margin="0,6,0,2">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="110" /><ColumnDefinition Width="55" />
+                                            <ColumnDefinition Width="120" /><ColumnDefinition Width="150" /><ColumnDefinition Width="90" />
+                                            <ColumnDefinition Width="115" /><ColumnDefinition Width="70" />
+                                            <ColumnDefinition Width="75" /><ColumnDefinition Width="110" /><ColumnDefinition Width="*" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="Poziom" Foreground="Gray" />
+                                        <TextBlock Grid.Column="1" Text="Na TPO" Foreground="Gray" />
+                                        <TextBlock Grid.Column="2" Text="Opis (pusty = auto)" Foreground="Gray" />
+                                        <TextBlock Grid.Column="3" Text="Kolor" Foreground="Gray" />
+                                        <TextBlock Grid.Column="4" Text="Rodzaj" Foreground="Gray" />
+                                        <TextBlock Grid.Column="5" Text="Styl linii" Foreground="Gray" />
+                                        <TextBlock Grid.Column="6" Text="Grubość" Foreground="Gray" />
+                                        <TextBlock Grid.Column="7" Text="Pasek (px)" Foreground="Gray" />
+                                        <TextBlock Grid.Column="8" Text="Krycie paska (%)" Foreground="Gray" />
+                                        <TextBlock Grid.Column="9" Text="Miga" Foreground="Gray" />
+                                    </Grid>
+                                    <ItemsControl ItemsSource="{Binding PeriodLevelEditors}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="110" /><ColumnDefinition Width="55" />
+                                                        <ColumnDefinition Width="120" /><ColumnDefinition Width="150" /><ColumnDefinition Width="90" />
+                                                        <ColumnDefinition Width="115" /><ColumnDefinition Width="70" />
+                                                        <ColumnDefinition Width="75" /><ColumnDefinition Width="110" /><ColumnDefinition Width="*" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding Title}" Margin="4" VerticalAlignment="Center" />
+                                                    <CheckBox Grid.Column="1" IsChecked="{Binding ShowOnTpo}" Margin="8,4" VerticalAlignment="Center" />
+                                                    <TextBox Grid.Column="2" Text="{Binding Label}" Width="110" Margin="4" HorizontalAlignment="Left"
+                                                             VerticalContentAlignment="Center" ToolTip="{Binding DefaultLabel}" />
+                                                    <controls:ColorPicker Grid.Column="3" Color="{Binding Color}" Margin="4" HorizontalAlignment="Left" />
+                                                    <ComboBox Grid.Column="4" Width="80" Margin="4" HorizontalAlignment="Left"
+                                                              ItemsSource="{Binding DataContext.TpoShapes, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                              DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding Shape}" />
+                                                    <ComboBox Grid.Column="5" Width="105" Margin="4" HorizontalAlignment="Left" IsEnabled="{Binding IsLine}"
+                                                              ItemsSource="{Binding DataContext.LineStyles, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                              DisplayMemberPath="Value" SelectedValuePath="Key" SelectedValue="{Binding LineStyle}" />
+                                                    <TextBox Grid.Column="6" Text="{Binding Thickness}" Width="45" Margin="4" HorizontalAlignment="Left"
+                                                             VerticalContentAlignment="Center" IsEnabled="{Binding IsLine}"
+                                                             ToolTip="Grubość w pikselach (0.5–10), ułamki dozwolone, np. 0.75" />
+                                                    <TextBox Grid.Column="7" Text="{Binding BandHeight}" Width="45" Margin="4" HorizontalAlignment="Left"
+                                                             VerticalContentAlignment="Center" IsEnabled="{Binding IsBand}"
+                                                             ToolTip="Szerokość paska w pikselach (2–60), wyśrodkowanego na poziomie" />
+                                                    <TextBox Grid.Column="8" Text="{Binding BandOpacity}" Width="45" Margin="4" HorizontalAlignment="Left"
+                                                             VerticalContentAlignment="Center" IsEnabled="{Binding IsBand}"
+                                                             ToolTip="Krycie paska w procentach (5–100)" />
+                                                    <CheckBox Grid.Column="9" IsChecked="{Binding Blink}" Margin="8,4" VerticalAlignment="Center"
+                                                              ToolTip="Miga, gdy cena zbliży się do tego poziomu" />
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <TextBlock Text="Krycie (%)" Width="140" />
+                                        <TextBox Text="{Binding PeriodLevelsOpacity}" Width="45"
+                                                 ToolTip="Krycie linii i opisów poziomów W/M (10–100)" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="HIGH / LOW poprzedniej świecy tygodniowej i miesięcznej z sesji kasowej (jak „Kasowa” na wykresie D/W/M) – względem dnia najnowszego profilu, w symulacji względem dnia symulacji. Strona opisu, czcionka, wartość w opisie, cena na osi i miganie – wspólne ze średnimi powyżej. HIGH / LOW zamkniętych tygodni i miesięcy są zapisywane w bazie (tabela period_levels) do analizy." />
+                            </StackPanel>
+                        </GroupBox>
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>

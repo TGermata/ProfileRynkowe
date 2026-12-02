@@ -533,6 +533,18 @@
                                                 </DataTemplate>
                                             </ItemsControl.ItemTemplate>
                                         </ItemsControl>
+
+                                        <TextBlock Text="Poziomy W/M" Style="{StaticResource MenuGroup}" />
+                                        <CheckBox Content="Pokazuj poziomy" IsChecked="{Binding ShowPeriodLevels}"
+                                                  ToolTip="HIGH / LOW poprzedniego tygodnia i miesiąca (świece sesji kasowej) na wykresie TPO (styl: Ustawienia → Wykres D/W/M)" />
+                                        <ItemsControl ItemsSource="{Binding PeriodLevelToggles}" Margin="14,0,0,0"
+                                                      IsEnabled="{Binding ShowPeriodLevels}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <CheckBox Content="{Binding Label}" IsChecked="{Binding IsVisible}" />
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
                                     </StackPanel>
                                 </WrapPanel>
                             </controls:FloatingToolPanel.Tools>
