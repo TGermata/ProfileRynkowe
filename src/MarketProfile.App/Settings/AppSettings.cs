@@ -202,6 +202,9 @@ public sealed record AppSettings
     /// <summary>Czy menu „Wyświetlanie” jest zwinięte (domyślnie tak – nie zasłania wykresu).</summary>
     public bool DisplayPanelCollapsed { get; init; } = true;
 
+    /// <summary>Wybrana zakładka menu „Wyświetlanie” (0 Profil, 1 Opisy, 2 Poziomy, 3 Alarmy, 4 Kalendarz).</summary>
+    public int DisplayPanelTab { get; init; }
+
     /// <summary>Tabela „Parametry profili”: pokazuj tylko profile sesji dziennych (najważniejsze w analizie).</summary>
     public bool ProfileStatsDayOnly { get; init; } = true;
 
@@ -1210,8 +1213,23 @@ public sealed record CalendarSettings
     /// <summary>Czy pokazywać wydarzenia na wykresie TPO.</summary>
     public bool ShowOnChart { get; init; } = true;
 
+    /// <summary>Czy pokazywać wydarzenia na wykresach świecowych (D/W/M i SPX 30 min) – przycisk „⚑ Wydarzenia” na ich paskach.</summary>
+    public bool ShowOnCandleChart { get; init; } = true;
+
+    /// <summary>Filtr wydarzeń na wykresie TPO.</summary>
+    public ChartEventFilter TpoFilter { get; init; } = new();
+
+    /// <summary>Filtr wydarzeń na wykresie świecowym D/W/M.</summary>
+    public ChartEventFilter CandleFilter { get; init; } = new();
+
+    /// <summary>Filtr wydarzeń na wykresie SPX 30 min (rynek szeroki).</summary>
+    public ChartEventFilter BroadFilter { get; init; } = new();
+
     /// <summary>Kolor pasa (#RRGGBB).</summary>
     public string BandColor { get; init; } = "#FF9800";
+
+    /// <summary>Kolor wydarzeń szczególnie ważnych (★★★★) na wykresach i w kalendarzu (#RRGGBB).</summary>
+    public string SpecialColor { get; init; } = "#FF4081";
 
     /// <summary>Krycie pasa zbliżającego się wydarzenia (%).</summary>
     public int BandOpacity { get; init; } = 25;
@@ -1304,6 +1322,22 @@ public sealed record FredReleaseSetting
         new() { Name = "Wnioski o zasiłek", ReleaseId = 180, TimeEt = "08:30", Importance = 1 },
         new() { Name = "Nastroje konsumentów (UMich)", ReleaseId = 91, TimeEt = "10:00", Importance = 1 },
     ];
+}
+
+/// <summary>
+/// Filtr wydarzeń jednego wykresu (TPO, świecowy D/W/M, SPX 30 min) – zawęża wydarzenia zaznaczone „Na wykresie”.
+/// Domyślny niczego nie zawęża.
+/// </summary>
+public sealed record ChartEventFilter
+{
+    /// <summary>Najmniejsza waga (1–3).</summary>
+    public int MinImportance { get; init; } = 1;
+
+    /// <summary>Ukryte rodzaje – nazwy <c>MarketEventCategory</c>.</summary>
+    public IReadOnlyList<string> HiddenCategories { get; init; } = [];
+
+    /// <summary>Ukryte źródła – klucze grup (<c>rules</c>, <c>fred</c>, <c>ics:Nazwa</c>, <c>wsh</c>, <c>user</c>).</summary>
+    public IReadOnlyList<string> HiddenSources { get; init; } = [];
 }
 
 /// <summary>Kalendarz ICS importowany do kalendarza aplikacji.</summary>

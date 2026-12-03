@@ -364,7 +364,9 @@ public partial class MainWindow : Window
         finally
         {
             _readyToClose = true;
-            Close();
+            // Close() dopiero po wyjściu z obsługi zdarzenia Closing – gdy sprzątanie skończyło się synchronicznie
+            // (np. TWS niepołączony), wywołanie wprost, jeszcze w trakcie zamykania, rzuca InvalidOperationException.
+            _ = Dispatcher.BeginInvoke(Close);
         }
     }
 }

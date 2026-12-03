@@ -39,13 +39,32 @@ public sealed partial class MainViewModel
                 SettingsStore.Save(_settings);
                 OnPropertyChanged();
                 UpdateEventBands();
+                UpdateCandleEventMarkers();
+            }
+        }
+    }
+
+    /// <summary>Przycisk „⚑ Wydarzenia” na paskach wykresów świecowych (D/W/M i SPX 30 min).</summary>
+    public bool ShowCalendarOnCandles
+    {
+        get => _settings.Calendar.ShowOnCandleChart;
+        set
+        {
+            if (value != _settings.Calendar.ShowOnCandleChart)
+            {
+                _settings = _settings with { Calendar = _settings.Calendar with { ShowOnCandleChart = value } };
+                SettingsStore.Save(_settings);
+                OnPropertyChanged();
+                UpdateCandleEventMarkers();
             }
         }
     }
 
     partial void OnCalendarEventsChanged()
     {
+        UpdateFilterSources();
         UpdateEventBands();
+        UpdateCandleEventMarkers();
         UpdateOpeningCard(_profileStats); // wydarzenia dnia w karcie „Otwarcie”
     }
 
@@ -127,9 +146,51 @@ public sealed partial class MainViewModel
         Hint(muted.Count == 0 ? "Brak sygnału do wyciszenia" : $"🔕 Wyciszono sygnał: {string.Join(", ", muted.Select(e => ShortTitle(e.Title)))}");
     }
 
-    /// <summary>Wydarzenia widoczne na wykresie / w karcie: bez ukrytych i całodniowych, od wagi z ustawień.</summary>
-    private IEnumerable<MarketEvent> ChartEvents(int minImportance) =>
-        _calendarEvents.Where(e => !e.Hidden && !e.AllDay && e.Importance >= minImportance);
+    /// <summary>
+    /// Czy wydarzenie jest na wykresach: wybór użytkownika z zakładki Kalendarz (pole „Na wykresie”), a bez wyboru –
+    /// waga od progu z ustawień. Ukryte – nigdy.
+    /// </summary>
+    private bool IsOnChart(MarketEvent e) => !e.Hidden && (e.OnChart ?? e.Importance >= _settings.Calendar.ChartMinImportance);
+
+    /// <summary>Wydarzenia z godziną na wykresie TPO (pasy; alarm – od podanej wagi). Całodniowe – etykiety dnia.</summary>
+    private IEnumerable<MarketEvent> ChartEvents(int minImportance = 0) =>
+        _calendarEvents.Where(e => !e.AllDay && IsOnChart(e) && TpoEventFilter.Accepts(e) && e.Importance >= minImportance);
+
+    // =====================================================================
+    // Filtry wydarzeń poszczególnych wykresów (przycisk „▾ Filtr”)
+    // =====================================================================
+
+    private ChartEventFilterViewModel? _tpoEventFilter, _candleEventFilter, _broadEventFilter;
+
+    /// <summary>Filtr wydarzeń wykresu TPO (pasy, etykiety dnia, miganie i alarm).</summary>
+    public ChartEventFilterViewModel TpoEventFilter => _tpoEventFilter ??= new("wykres TPO", _settings.Calendar.TpoFilter,
+        f => SaveChartFilter(c => c with { TpoFilter = f }));
+
+    /// <summary>Filtr wydarzeń wykresu świecowego D/W/M.</summary>
+    public ChartEventFilterViewModel CandleEventFilter => _candleEventFilter ??= new("wykres D/W/M", _settings.Calendar.CandleFilter,
+        f => SaveChartFilter(c => c with { CandleFilter = f }));
+
+    /// <summary>Filtr wydarzeń wykresu SPX 30 min.</summary>
+    public ChartEventFilterViewModel BroadEventFilter => _broadEventFilter ??= new("SPX 30 min", _settings.Calendar.BroadFilter,
+        f => SaveChartFilter(c => c with { BroadFilter = f }));
+
+    private void SaveChartFilter(Func<CalendarSettings, CalendarSettings> update)
+    {
+        _settings = _settings with { Calendar = update(_settings.Calendar) };
+        SettingsStore.Save(_settings);
+        UpdateEventBands();
+        UpdateCandleEventMarkers();
+    }
+
+    /// <summary>Listy źródeł w filtrach – po wczytaniu kalendarza.</summary>
+    private void UpdateFilterSources()
+    {
+        var groups = _calendarEvents.Select(e => CalendarSync.SourceGroup(e.Source)).Distinct().ToList();
+        foreach (var filter in new[] { TpoEventFilter, CandleEventFilter, BroadEventFilter })
+        {
+            filter.UpdateSources(groups, _settings.Calendar);
+        }
+    }
 
     private void UpdateEventBands()
     {
@@ -141,13 +202,14 @@ public sealed partial class MainViewModel
         }
 
         var now = CalendarNow;
+        var dayLabels = DayEventLabels(now);
         var profileSettings = _builder?.Settings ?? _settings.ToProfileSettings();
         var zone = profileSettings.TimeZone;
         var before = TimeSpan.FromMinutes(Math.Clamp(c.ShowMinutesBefore, 1, 1440));
         var after = TimeSpan.FromMinutes(Math.Clamp(c.ShowMinutesAfter, 0, 240));
         var upcoming = new List<EventBand>();
         var past = new List<EventBand>();
-        foreach (var e in ChartEvents(c.ChartMinImportance))
+        foreach (var e in ChartEvents())
         {
             var local = TimeZoneInfo.ConvertTime(e.Start, zone).DateTime;
             var et = TimeZoneInfo.ConvertTime(e.Start, UsMarketCalendar.Eastern);
@@ -162,7 +224,7 @@ public sealed partial class MainViewModel
             }
         }
 
-        if (upcoming.Count == 0 && past.Count == 0)
+        if (upcoming.Count == 0 && past.Count == 0 && dayLabels.Count == 0)
         {
             SetEventBands(EventBandOverlay.Empty);
             return;
@@ -177,7 +239,103 @@ public sealed partial class MainViewModel
             // Faza „zapalona” migania: ten sam kolor, wyraźnie mocniej kryjący.
             Frozen(ColorUtil.ToBrush(c.BandColor, Math.Clamp((int)(c.BandOpacity * 2.5), 30, 85), "#FF9800")),
             Math.Clamp(c.BlinkIntervalMs, 150, 2000),
-            _eventSoundLooping));
+            _eventSoundLooping,
+            dayLabels,
+            // Szczególnie ważne (★★★★) – te same krycia, własny kolor.
+            new SpecialEventBrushes(
+                Frozen(ColorUtil.ToBrush(c.SpecialColor, Math.Clamp(c.BandOpacity, 5, 100), "#FF4081")),
+                Frozen(ColorUtil.ToBrush(c.SpecialColor, Math.Clamp(c.PastBandOpacity, 0, 100), "#FF4081")),
+                Frozen(ColorUtil.ToBrush(c.SpecialColor, Math.Clamp((int)(c.BandOpacity * 2.5), 30, 85), "#FF4081")),
+                Frozen(ColorUtil.ToBrush(c.SpecialColor, 100, "#FF4081")))));
+    }
+
+    /// <summary>Ile dni naprzód pokazywać etykiety wydarzeń całodniowych (profil przyszłego dnia jeszcze nie istnieje).</summary>
+    private const int DayLabelDaysAhead = 7;
+
+    /// <summary>Wydarzenia całodniowe (od wagi z ustawień) – etykiety pod nagłówkiem profilu ich dnia handlowego (ET).</summary>
+    private List<DayEventLabel> DayEventLabels(DateTimeOffset now) =>
+        _calendarEvents
+            .Where(e => e.AllDay && IsOnChart(e) && TpoEventFilter.Accepts(e) &&
+                        e.Start >= now.AddDays(-PastBandDays) && e.Start <= now.AddDays(DayLabelDaysAhead))
+            .Select(e => new DayEventLabel(EasternDate(e.Start), ShortTitle(e.Title), e.Importance))
+            .ToList();
+
+    private static DateOnly EasternDate(DateTimeOffset time) =>
+        DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(time, UsMarketCalendar.Eastern).DateTime);
+
+    // =====================================================================
+    // Wykresy świecowe
+    // =====================================================================
+
+    private IReadOnlyList<CandleEventMarker> _candleEventMarkers = [];
+    private IReadOnlyList<CandleEventMarker> _broadEventMarkers = [];
+    private Brush _candleMarkerBrush = Brushes.Orange;
+    private Brush _calendarSpecialBrush = Brushes.HotPink;
+
+    /// <summary>Wydarzenia na wykresie świecowym D/W/M (filtr <see cref="CandleEventFilter"/>), puste – wyłączone.</summary>
+    public IReadOnlyList<CandleEventMarker> CandleEventMarkers
+    {
+        get => _candleEventMarkers;
+        private set => SetProperty(ref _candleEventMarkers, value);
+    }
+
+    /// <summary>Wydarzenia na wykresie SPX 30 min (filtr <see cref="BroadEventFilter"/>), puste – wyłączone.</summary>
+    public IReadOnlyList<CandleEventMarker> BroadEventMarkers
+    {
+        get => _broadEventMarkers;
+        private set => SetProperty(ref _broadEventMarkers, value);
+    }
+
+    /// <summary>Kolor znaczników wydarzeń na wykresach świecowych (kolor pasa z ustawień kalendarza).</summary>
+    /// <summary>Kolor wydarzeń szczególnie ważnych (★★★★) – wykresy świecowe i lista kalendarza.</summary>
+    public Brush CalendarSpecialBrush
+    {
+        get => _calendarSpecialBrush;
+        private set => SetProperty(ref _calendarSpecialBrush, value);
+    }
+
+    public Brush CandleMarkerBrush
+    {
+        get => _candleMarkerBrush;
+        private set => SetProperty(ref _candleMarkerBrush, value);
+    }
+
+    /// <summary>Przebudowa znaczników świec – po wczytaniu kalendarza i zmianie ustawień / filtrów (nie co sekundę).</summary>
+    private void UpdateCandleEventMarkers()
+    {
+        var c = _settings.Calendar;
+        List<CandleEventMarker> Markers(ChartEventFilterViewModel filter) => !c.ShowOnCandleChart
+            ? []
+            : _calendarEvents
+                .Where(e => IsOnChart(e) && filter.Accepts(e))
+                .Select(e => new CandleEventMarker(e.Start, EasternDate(e.Start), e.AllDay,
+                    e.AllDay ? ShortTitle(e.Title) : $"{ShortTitle(e.Title)} {TimeZoneInfo.ConvertTime(e.Start, UsMarketCalendar.Eastern):HH:mm} ET",
+                    e.Importance))
+                .ToList();
+
+        var candle = Markers(CandleEventFilter);
+        if (!candle.SequenceEqual(_candleEventMarkers))
+        {
+            CandleEventMarkers = candle;
+        }
+
+        var broad = Markers(BroadEventFilter);
+        if (!broad.SequenceEqual(_broadEventMarkers))
+        {
+            BroadEventMarkers = broad;
+        }
+
+        var brush = Frozen(ColorUtil.ToBrush(c.BandColor, 100, "#FF9800"));
+        if (brush.ToString() != _candleMarkerBrush.ToString())
+        {
+            CandleMarkerBrush = brush;
+        }
+
+        var special = Frozen(ColorUtil.ToBrush(c.SpecialColor, 100, "#FF4081"));
+        if (special.ToString() != _calendarSpecialBrush.ToString())
+        {
+            CalendarSpecialBrush = special;
+        }
     }
 
     private void SetEventBands(EventBandOverlay overlay)
@@ -264,7 +422,7 @@ public sealed partial class MainViewModel
         DateOnly EtDate(MarketEvent e) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(e.Start, UsMarketCalendar.Eastern).DateTime);
 
         var today = _calendarEvents
-            .Where(e => !e.Hidden && EtDate(e) == tradingDate && (e.Importance >= c.ChartMinImportance ||
+            .Where(e => !e.Hidden && EtDate(e) == tradingDate && (IsOnChart(e) ||
                                                                  e.Category is MarketEventCategory.Holiday or MarketEventCategory.EarlyClose))
             .ToList();
         if (today.Count > 0)

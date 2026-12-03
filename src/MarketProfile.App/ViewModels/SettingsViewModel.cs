@@ -367,7 +367,14 @@ public sealed class SettingsViewModel : ObservableObject
     public string CalendarDaysAhead { get; set; } = string.Empty;
     public string CalendarDaysBack { get; set; } = string.Empty;
     public bool CalendarShowOnChart { get; set; }
+
+    /// <summary>Wydarzenia na wykresach świecowych – zmieniane przyciskiem na ich paskach, tu tylko przenoszone.</summary>
+    private bool _calendarShowOnCandleChart = true;
+
+    /// <summary>Filtry wydarzeń wykresów – zmieniane na wykresach, tu tylko przenoszone.</summary>
+    private ChartEventFilter _tpoFilter = new(), _candleFilter = new(), _broadFilter = new();
     public string CalendarBandColor { get; set; } = string.Empty;
+    public string CalendarSpecialColor { get; set; } = string.Empty;
     public string CalendarBandOpacity { get; set; } = string.Empty;
     public string CalendarPastBandOpacity { get; set; } = string.Empty;
     public string CalendarBandWidth { get; set; } = string.Empty;
@@ -388,6 +395,9 @@ public sealed class SettingsViewModel : ObservableObject
 
     /// <summary>Wagi 1–3 do wyboru.</summary>
     public IReadOnlyList<int> CalendarImportanceLevels { get; } = [1, 2, 3];
+
+    /// <summary>Progi wagi (na wykresie, sygnalizacja) – także 4: tylko szczególnie ważne (★★★★, ustawiane w kalendarzu).</summary>
+    public IReadOnlyList<int> CalendarThresholdLevels { get; } = [1, 2, 3, MarketEvent.SpecialImportance];
 
     /// <summary>Dźwięki systemowe do wyboru (można też wpisać ścieżkę pliku).</summary>
     public ObservableCollection<string> CalendarSounds { get; } = [.. SoundLibrary.All()];
@@ -420,7 +430,10 @@ public sealed class SettingsViewModel : ObservableObject
         CalendarDaysAhead = ToText(c.DaysAhead);
         CalendarDaysBack = ToText(c.DaysBack);
         CalendarShowOnChart = c.ShowOnChart;
+        _calendarShowOnCandleChart = c.ShowOnCandleChart;
+        (_tpoFilter, _candleFilter, _broadFilter) = (c.TpoFilter, c.CandleFilter, c.BroadFilter);
         CalendarBandColor = c.BandColor;
+        CalendarSpecialColor = c.SpecialColor;
         CalendarBandOpacity = ToText(c.BandOpacity);
         CalendarPastBandOpacity = ToText(c.PastBandOpacity);
         CalendarBandWidth = ToText(c.BandWidth);
@@ -496,6 +509,12 @@ public sealed class SettingsViewModel : ObservableObject
             return null;
         }
 
+        if (!ColorUtil.TryParse(CalendarSpecialColor, out _))
+        {
+            error = "Kalendarz: kolor wydarzeń szczególnie ważnych podaj w formacie #RRGGBB.";
+            return null;
+        }
+
         var releases = new List<FredReleaseSetting>();
         foreach (var editor in CalendarFredReleases)
         {
@@ -546,13 +565,18 @@ public sealed class SettingsViewModel : ObservableObject
             DaysAhead = daysAhead,
             DaysBack = daysBack,
             ShowOnChart = CalendarShowOnChart,
+            ShowOnCandleChart = _calendarShowOnCandleChart,
+            TpoFilter = _tpoFilter,
+            CandleFilter = _candleFilter,
+            BroadFilter = _broadFilter,
             BandColor = CalendarBandColor.Trim().ToUpperInvariant(),
+            SpecialColor = CalendarSpecialColor.Trim().ToUpperInvariant(),
             BandOpacity = bandOpacity,
             PastBandOpacity = pastOpacity,
             BandWidth = bandWidth,
             ShowMinutesBefore = before,
             ShowMinutesAfter = after,
-            ChartMinImportance = Math.Clamp(CalendarChartMinImportance, 1, 3),
+            ChartMinImportance = Math.Clamp(CalendarChartMinImportance, 1, MarketEvent.SpecialImportance),
             ShowPast = CalendarShowPast,
             AlarmEnabled = CalendarAlarmEnabled,
             AlarmMinutesBefore = leadMinutes[^1],
@@ -562,7 +586,7 @@ public sealed class SettingsViewModel : ObservableObject
             BlinkIntervalMs = blinkMs,
             LoopSoundWhileBlinking = CalendarLoopSound,
             LoopIntervalSeconds = loopSeconds,
-            AlarmMinImportance = Math.Clamp(CalendarAlarmMinImportance, 1, 3),
+            AlarmMinImportance = Math.Clamp(CalendarAlarmMinImportance, 1, MarketEvent.SpecialImportance),
             AlarmSound = string.IsNullOrWhiteSpace(CalendarAlarmSound) ? "Asterisk" : CalendarAlarmSound.Trim(),
             AlarmInSimulation = CalendarAlarmInSimulation,
         };

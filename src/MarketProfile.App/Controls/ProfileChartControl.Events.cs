@@ -23,6 +23,15 @@ public sealed partial class ProfileChartControl
     /// </summary>
     private FormattedText StarredText(EventBand band, double size, Brush brush, bool dim)
     {
+        // Szczególnie ważne (★★★★) – cały opis i gwiazdki w kolorze wagi szczególnej, pogrubione.
+        if (band.IsSpecial && (EventBands ?? EventBandOverlay.Empty).Special is { } special)
+        {
+            var specialText = CreateText(band.Text, size, special.Label, UiTypeface);
+            specialText.SetFontWeight(FontWeights.Bold);
+            specialText.SetFontSize(size + 2, 0, band.StarChars);
+            return specialText;
+        }
+
         var text = CreateText(band.Text, size, brush, UiTypeface);
         if (band.Importance <= 0)
         {
@@ -66,9 +75,21 @@ public sealed partial class ProfileChartControl
         }
     }
 
-    /// <summary>Wypełnienie pasa: w fazie „zapalonej” migania – mocniejsze.</summary>
-    private Brush UpcomingFill(EventBandOverlay overlay, bool blink) =>
-        blink && _eventBlinkOn && overlay.BlinkFill is { } strong ? strong : overlay.UpcomingFill;
+    /// <summary>Wypełnienie pasa: w fazie „zapalonej” migania – mocniejsze; szczególnie ważne (★★★★) – w ich kolorze.</summary>
+    private Brush UpcomingFill(EventBandOverlay overlay, bool blink, bool special)
+    {
+        var on = blink && _eventBlinkOn;
+        if (special && overlay.Special is { } s)
+        {
+            return on ? s.BlinkFill : s.Fill;
+        }
+
+        return on && overlay.BlinkFill is { } strong ? strong : overlay.UpcomingFill;
+    }
+
+    /// <summary>Wypełnienie pasa minionego wydarzenia.</summary>
+    private static Brush PastFill(EventBandOverlay overlay, bool special) =>
+        special && overlay.Special is { } s ? s.PastFill : overlay.PastFill;
 
     /// <summary>Narysowane pasy wydarzeń (zakres x i opisy) – do opisu przy kursorze.</summary>
     private readonly List<(double Left, double Right, IReadOnlyList<string> Labels)> _eventBandHits = [];
@@ -90,7 +111,7 @@ public sealed partial class ProfileChartControl
             if (SplitX(newest, band.Time, overlay.TpoPeriod) is { } x)
             {
                 var width = Math.Max(_letterPx, 4);
-                DrawBand(dc, UpcomingFill(overlay, band.Blink), x, width);
+                DrawBand(dc, UpcomingFill(overlay, band.Blink, band.IsSpecial), x, width);
                 DrawVerticalLabels(dc, [band], x, width, overlay.LabelBrush);
             }
             else
@@ -101,7 +122,7 @@ public sealed partial class ProfileChartControl
 
         if (shared.Count > 0 && sharedX < chartRight)
         {
-            DrawBand(dc, UpcomingFill(overlay, shared.Any(b => b.Blink)), sharedX, overlay.Width);
+            DrawBand(dc, UpcomingFill(overlay, shared.Any(b => b.Blink), shared.Any(b => b.IsSpecial)), sharedX, overlay.Width);
             DrawVerticalLabels(dc, shared, sharedX, overlay.Width, overlay.LabelBrush);
         }
     }
@@ -128,7 +149,7 @@ public sealed partial class ProfileChartControl
             if (SplitX(column, band.Time, overlay.TpoPeriod) is { } x)
             {
                 var width = Math.Max(_letterPx, 3);
-                DrawBand(dc, overlay.PastFill, x, width);
+                DrawBand(dc, PastFill(overlay, band.IsSpecial), x, width);
                 DrawVerticalLabels(dc, [band], x, width, overlay.LabelBrush, dim: true);
             }
             else
@@ -142,9 +163,46 @@ public sealed partial class ProfileChartControl
             // Zwykły widok: litery nie odpowiadają godzinom – wąski pas przy prawej krawędzi kolumny.
             var width = Math.Max(6, overlay.Width / 3);
             var x = column.X + column.Width - Gap - width;
-            DrawBand(dc, overlay.PastFill, x, width);
+            DrawBand(dc, PastFill(overlay, labels.Any(b => b.IsSpecial)), x, width);
             DrawVerticalLabels(dc, labels, x, Math.Max(width, labels.Count * 14), overlay.LabelBrush, dim: true);
         }
+    }
+
+    /// <summary>
+    /// Wydarzenia całodniowe dnia handlowego profilu – poziome etykiety tuż pod nagłówkiem (jedna pod drugą),
+    /// tylko w pierwszej części rozbitego profilu; przycięte do szerokości kolumny.
+    /// </summary>
+    private void DrawDayEventLabels(DrawingContext dc, LayoutColumn column)
+    {
+        var overlay = EventBands ?? EventBandOverlay.Empty;
+        var profile = column.View.Snapshot;
+        if (overlay.DayLabelList.Count == 0 || profile.PartNumber > 1)
+        {
+            return;
+        }
+
+        var labels = overlay.DayLabelList.Where(l => l.Date == profile.TradingDate).ToList();
+        if (labels.Count == 0)
+        {
+            return;
+        }
+
+        var width = column.Width - Gap;
+        dc.PushClip(new RectangleGeometry(new Rect(column.X, HeaderHeight, Math.Max(0, width), Math.Max(0, ActualHeight - HeaderHeight))));
+        // Bez wpisu w _eventBandHits – trafienia są tylko po x, a etykieta nie powinna zasłaniać godziny kursora w całej kolumnie.
+        var y = HeaderHeight + 3;
+        var x = column.X + 3;
+        foreach (var label in labels)
+        {
+            // Gwiazdki wagi jak przy pasach: „★★☆ ⚑ tytuł”.
+            var text = StarredText(new EventBand(default, "⚑ " + label.Label, Importance: label.Importance), EventLabelSize,
+                overlay.LabelBrush, dim: false);
+            dc.DrawRoundedRectangle(TimerBackgroundBrush, null, new Rect(x - 2, y - 1, text.Width + 4, text.Height + 2), 3, 3);
+            dc.DrawText(text, new Point(x, y));
+            y += text.Height + 3;
+        }
+
+        dc.Pop();
     }
 
     /// <summary>Położenie godziny w rozbitym (Split) profilu – null, gdy kolumna nie jest rozbita albo godzina poza nią.</summary>

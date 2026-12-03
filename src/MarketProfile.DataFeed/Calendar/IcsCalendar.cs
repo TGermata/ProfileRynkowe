@@ -48,10 +48,18 @@ public static class IcsCalendar
                 }
 
                 text = await response.Content.ReadAsStringAsync(timeout.Token).ConfigureAwait(false);
+                if (CheckIcsText(text, response.RequestMessage?.RequestUri) is { } notIcs)
+                {
+                    return IcsImportResult.Fail(notIcs);
+                }
             }
             else if (File.Exists(trimmed))
             {
                 text = await File.ReadAllTextAsync(trimmed, cancellationToken).ConfigureAwait(false);
+                if (CheckIcsText(text, null) is { } notIcs)
+                {
+                    return IcsImportResult.Fail(notIcs);
+                }
             }
             else
             {
@@ -70,6 +78,37 @@ public static class IcsCalendar
         return Parse(text, SourceFor(name), category, importance, from, to);
     }
 
+    /// <summary>Najdłuższy fragment komunikatu parsera w błędzie (pasek zakładki, dziennik).</summary>
+    private const int MaxErrorDetail = 120;
+
+    /// <summary>
+    /// Powód, dla którego pobrany tekst nie jest kalendarzem .ics (null – wygląda na kalendarz). Typowy przypadek: Google
+    /// pod adresem publicznym prywatnego kalendarza przekierowuje na stronę logowania (HTML).
+    /// </summary>
+    /// <param name="finalUri">Adres, pod który ostatecznie trafiło zapytanie (po przekierowaniach); null – plik.</param>
+    public static string? CheckIcsText(string text, Uri? finalUri)
+    {
+        if (text.Contains("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        if (finalUri is null)
+        {
+            return "plik nie jest kalendarzem .ics (brak BEGIN:VCALENDAR)";
+        }
+
+        if (finalUri.Host.Equals("accounts.google.com", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Google zwrócił stronę logowania zamiast kalendarza – wklej „Adres tajny w formacie iCal” " +
+                   "(Google Calendar → Ustawienia kalendarza → Integracja kalendarza)";
+        }
+
+        return text.TrimStart().StartsWith('<')
+            ? "pod adresem jest strona WWW, nie plik kalendarza .ics"
+            : "pod adresem nie ma kalendarza .ics (brak BEGIN:VCALENDAR)";
+    }
+
     /// <summary>Wydarzenia z tekstu ICS w zakresie [from, to] (powtórzenia rozwinięte).</summary>
     public static IcsImportResult Parse(string text, string source, MarketEventCategory category, int importance,
         DateTimeOffset from, DateTimeOffset to)
@@ -81,7 +120,8 @@ public static class IcsCalendar
         }
         catch (Exception ex)
         {
-            return IcsImportResult.Fail($"nieczytelny plik kalendarza ({ex.Message})");
+            var message = ex.Message.Length > MaxErrorDetail ? ex.Message[..MaxErrorDetail] + "…" : ex.Message;
+            return IcsImportResult.Fail($"nieczytelny plik kalendarza ({message})");
         }
 
         if (calendar is null)

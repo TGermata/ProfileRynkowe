@@ -573,6 +573,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
             DrawProfile(dc, column.View, column.X, column.Width, LetterColumns(column.View) * _letterPx,
                 isLatest: ReferenceEquals(profile, latest));
             DrawProfileNotes(dc, profile, column.X, column.Width, latestDayStart);
+            DrawDayEventLabels(dc, column); // wydarzenia całodniowe – nad literami, pod nagłówkiem
         }
 
         DrawUpcomingEventBand(dc, layout, chartRight);

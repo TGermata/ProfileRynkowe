@@ -11,11 +11,43 @@ using MarketProfile.DataFeed.IB;
 
 namespace MarketProfile.App.ViewModels;
 
+/// <summary>Pozycja listy wag w panelu edycji kalendarza.</summary>
+public sealed record ImportanceOption(int Value, string Label);
+
 /// <summary>Wiersz listy wydarzeń w zakładce „Kalendarz” (odliczanie odświeżane co sekundę).</summary>
-public sealed class CalendarRow(MarketEvent e, string date, string timeEt, string timeLocal, string source) : ObservableObject
+public sealed class CalendarRow(MarketEvent e, string date, string timeEt, string timeLocal, string source,
+    bool onChart = false, Action<CalendarRow, bool>? onChartChanged = null, Action<CalendarRow, bool>? specialChanged = null) : ObservableObject
 {
     private string _countdown = string.Empty;
     private bool _isPast;
+    private bool _onChart = onChart;
+    private bool _special = e.IsSpecial;
+
+    /// <summary>Pole „★★★★” – szczególnie ważne; zmiana – zapis w bazie od razu.</summary>
+    public bool Special
+    {
+        get => _special;
+        set
+        {
+            if (SetProperty(ref _special, value))
+            {
+                specialChanged?.Invoke(this, value);
+            }
+        }
+    }
+
+    /// <summary>Pole „Na wykresie” (wartość efektywna: wybór użytkownika albo domyślnie wg wagi); zmiana – zapis w bazie.</summary>
+    public bool OnChart
+    {
+        get => _onChart;
+        set
+        {
+            if (SetProperty(ref _onChart, value))
+            {
+                onChartChanged?.Invoke(this, value);
+            }
+        }
+    }
 
     public MarketEvent Event { get; } = e;
     public string Date { get; } = date;
@@ -27,6 +59,9 @@ public sealed class CalendarRow(MarketEvent e, string date, string timeEt, strin
     public string Source { get; } = source;
     public bool IsHidden => Event.Hidden;
     public bool IsHigh => Event.Importance >= 3;
+
+    /// <summary>Szczególnie ważne (★★★★) – wiersz w kolorze wagi szczególnej.</summary>
+    public bool IsSpecial => Event.IsSpecial;
 
     /// <summary>„za 2 d 4 h”, „za 12 min”, „3 h temu”.</summary>
     public string Countdown
@@ -78,7 +113,14 @@ public sealed partial class MainViewModel
     public IReadOnlyList<string> CalendarCategories { get; } =
         ["Wszystkie", .. Enum.GetValues<MarketEventCategory>().Select(c => c.DisplayName())];
 
-    public IReadOnlyList<int> CalendarImportances { get; } = [1, 2, 3];
+    /// <summary>Filtr listy „Waga od” – z „szczególnie ważnymi” (4).</summary>
+    public IReadOnlyList<int> CalendarImportances { get; } = [1, 2, 3, MarketEvent.SpecialImportance];
+
+    /// <summary>Waga w panelu edycji: 1–3 i 4 – szczególnie ważne (★★★★).</summary>
+    public IReadOnlyList<ImportanceOption> CalendarEditImportances { get; } =
+    [
+        new(1, "★"), new(2, "★★"), new(3, "★★★"), new(MarketEvent.SpecialImportance, "★★★★ szczególnie ważne"),
+    ];
 
     public int CalendarRangeIndex
     {
@@ -188,7 +230,7 @@ public sealed partial class MainViewModel
 
     /// <summary>Opis panelu edycji.</summary>
     public string EditHeader => _selectedCalendarRow is { } row
-        ? row.Event.IsUser ? "Własny termin" : $"Wydarzenie ze źródła: {row.Source} – można dodać notatkę albo je ukryć"
+        ? row.Event.IsUser ? "Własny termin" : $"Wydarzenie ze źródła: {row.Source} – można dodać notatkę, ustawić wagę ★★★★ (szczególnie ważne) albo je ukryć"
         : "Nowy własny termin";
 
     public ICommand SyncCalendarCommand => _syncCalendarCommand ??= new AsyncRelayCommand(() => SyncCalendarAsync(manual: true));
@@ -200,6 +242,69 @@ public sealed partial class MainViewModel
     });
     public ICommand SaveCalendarEventCommand => _saveCalendarEventCommand ??= new AsyncRelayCommand(SaveCalendarEventAsync);
     public ICommand DeleteCalendarEventCommand => _deleteCalendarEventCommand ??= new AsyncRelayCommand(DeleteCalendarEventAsync);
+
+    // Pole „Na wykresie” hurtem – dla wydarzeń widocznych na liście (po filtrach).
+    public ICommand CalendarChartAllCommand => _calendarChartAll ??= new AsyncRelayCommand(() => SetRowsOnChartAsync(_ => true, "wszystkie z listy"));
+    public ICommand CalendarChartHighCommand => _calendarChartHigh ??= new AsyncRelayCommand(() => SetRowsOnChartAsync(e => e.Importance >= 3, "★★★ i ★★★★"));
+    public ICommand CalendarChartMediumCommand => _calendarChartMedium ??= new AsyncRelayCommand(() => SetRowsOnChartAsync(e => e.Importance >= 2, "★★ i ważniejsze"));
+    public ICommand CalendarChartNoneCommand => _calendarChartNone ??= new AsyncRelayCommand(() => SetRowsOnChartAsync(_ => false, "żadne z listy"));
+    public ICommand CalendarChartDefaultCommand => _calendarChartDefault ??= new AsyncRelayCommand(() => SetRowsOnChartAsync(_ => null, "domyślnie wg wagi z ustawień"));
+
+    private ICommand? _calendarChartAll, _calendarChartHigh, _calendarChartMedium, _calendarChartNone, _calendarChartDefault;
+
+    /// <summary>Ustawia „Na wykresie” wierszy listy (null – domyślnie wg wagi) i wczytuje kalendarz od nowa.</summary>
+    private async Task SetRowsOnChartAsync(Func<MarketEvent, bool?> choose, string description)
+    {
+        var groups = CalendarRows.Select(r => r.Event).GroupBy(choose).ToList();
+        if (groups.Count == 0)
+        {
+            Hint("Na liście nie ma wydarzeń");
+            return;
+        }
+
+        var store = GetCalendarStore();
+        await Task.Run(() =>
+        {
+            foreach (var group in groups)
+            {
+                store.SetOnChart(group.Select(e => e.Id).ToList(), group.Key);
+            }
+        });
+        Hint($"Na wykresach: {description} ({CalendarRows.Count} wydarzeń z listy)");
+        await ReloadCalendarAsync();
+    }
+
+    /// <summary>Pole „★★★★” jednego wiersza – zapis od razu.</summary>
+    private void OnRowSpecialChanged(CalendarRow row, bool value) => RunSafely(SetSpecialAsync(row.Event, value), "Kalendarz");
+
+    private async Task SetSpecialAsync(MarketEvent e, bool value)
+    {
+        var store = GetCalendarStore();
+        await Task.Run(() => store.SetSpecial([e.Id], value));
+        Hint(value ? $"„{e.Title}” – szczególnie ważne ★★★★" : $"„{e.Title}” – zdjęto ★★★★");
+        await ReloadCalendarAsync();
+    }
+
+    // Menu pod prawym przyciskiem na wierszu listy.
+    public ICommand MarkSpecialCommand => _markSpecial ??= new AsyncRelayCommand(() =>
+        _selectedCalendarRow is { } row ? SetSpecialAsync(row.Event, true) : Task.CompletedTask);
+    public ICommand UnmarkSpecialCommand => _unmarkSpecial ??= new AsyncRelayCommand(() =>
+        _selectedCalendarRow is { } row ? SetSpecialAsync(row.Event, false) : Task.CompletedTask);
+
+    private ICommand? _markSpecial, _unmarkSpecial;
+
+    /// <summary>Pole „Na wykresie” jednego wiersza.</summary>
+    private void OnRowOnChartChanged(CalendarRow row, bool value)
+    {
+        var store = GetCalendarStore();
+        RunSafely(SaveRowOnChartAsync(), "Kalendarz");
+
+        async Task SaveRowOnChartAsync()
+        {
+            await Task.Run(() => store.SetOnChart([row.Event.Id], value));
+            await ReloadCalendarAsync();
+        }
+    }
 
     private ICommand? _syncCalendarCommand;
     private ICommand? _newCalendarEventCommand;
@@ -214,7 +319,7 @@ public sealed partial class MainViewModel
         EditDate = eastern.Date;
         EditTime = e is null ? "09:30" : eastern.ToString("HH:mm", CultureInfo.InvariantCulture);
         EditAllDay = e?.AllDay ?? false;
-        EditImportance = e?.Importance ?? 2;
+        EditImportance = Math.Clamp(e?.Importance ?? 2, 1, MarketEvent.SpecialImportance);
         EditNotes = e?.Notes ?? string.Empty;
         EditHidden = e?.Hidden ?? false;
         EditIsUser = e is null || e.IsUser;
@@ -226,8 +331,12 @@ public sealed partial class MainViewModel
         var store = GetCalendarStore();
         if (_selectedCalendarRow is { Event.IsUser: false } source)
         {
-            await Task.Run(() => store.SetUserFields(source.Event.Id, EditHidden, EditNotes.Trim()));
-            Hint(EditHidden ? "Wydarzenie ukryte" : "Zapisano notatkę wydarzenia");
+            // Wydarzenie ze źródła: waga 1–3 pochodzi ze źródła – użytkownik może tylko dodać / zdjąć ★★★★.
+            var special = EditImportance >= MarketEvent.SpecialImportance;
+            await Task.Run(() => store.SetUserFields(source.Event.Id, EditHidden, EditNotes.Trim(), special));
+            Hint(EditHidden ? "Wydarzenie ukryte"
+                : special ? "Zapisano – wydarzenie szczególnie ważne ★★★★"
+                : source.Event.IsSpecial ? "Zdjęto ★★★★ – wraca waga ze źródła" : "Zapisano wydarzenie (wagę 1–3 nadaje źródło)");
             await ReloadCalendarAsync();
             return;
         }
@@ -246,9 +355,10 @@ public sealed partial class MainViewModel
 
         var (hour, minute) = EditAllDay ? (0, 0) : CalendarSync.ParseTime(EditTime);
         var id = _selectedCalendarRow?.Event.Id ?? MarketEvent.MakeId(MarketEvent.UserSource, Guid.NewGuid().ToString("N"));
-        var e = new MarketEvent(id, MarketEvent.UserSource, EditTitle.Trim(), MarketEventCategory.User, Math.Clamp(EditImportance, 1, 3),
+        var e = new MarketEvent(id, MarketEvent.UserSource, EditTitle.Trim(), MarketEventCategory.User,
+            Math.Clamp(EditImportance, 1, MarketEvent.SpecialImportance),
             UsMarketCalendar.AtEastern(DateOnly.FromDateTime(date), hour, minute), AllDay: EditAllDay, Notes: EditNotes.Trim(),
-            Hidden: EditHidden);
+            Hidden: EditHidden, OnChart: _selectedCalendarRow?.Event.OnChart);
         await Task.Run(() => store.Save(e));
         Hint($"Zapisano termin „{e.Title}”");
         await ReloadCalendarAsync();
@@ -270,7 +380,7 @@ public sealed partial class MainViewModel
         else
         {
             // Wydarzenie ze źródła wróciłoby przy synchronizacji – ukrywamy je.
-            await Task.Run(() => store.SetUserFields(row.Event.Id, hidden: true, row.Event.Notes));
+            await Task.Run(() => store.SetUserFields(row.Event.Id, hidden: true, row.Event.Notes, row.Event.IsSpecial));
             Hint($"Ukryto „{row.Event.Title}” (wydarzenie ze źródła – usunięcie ukrywa je)");
         }
 
@@ -461,7 +571,8 @@ public sealed partial class MainViewModel
             eastern.ToString("ddd dd.MM.yyyy", Polish),
             e.AllDay ? "cały dzień" : eastern.ToString("HH:mm", CultureInfo.InvariantCulture) + " ET",
             e.AllDay ? string.Empty : local.ToString("HH:mm", CultureInfo.InvariantCulture),
-            CalendarSync.SourceDisplayName(e.Source, _settings.Calendar));
+            CalendarSync.SourceDisplayName(e.Source, _settings.Calendar),
+            IsOnChart(e), OnRowOnChartChanged, OnRowSpecialChanged);
     }
 
     private void UpdateCalendarCountdowns()
@@ -473,8 +584,7 @@ public sealed partial class MainViewModel
             row.IsPast = row.Event.Start < now;
         }
 
-        var next = _calendarEvents.FirstOrDefault(e => !e.Hidden && e.Start > now && !e.AllDay &&
-                                                       e.Importance >= _settings.Calendar.ChartMinImportance);
+        var next = _calendarEvents.FirstOrDefault(e => e.Start > now && !e.AllDay && IsOnChart(e));
         NextCalendarEventText = next is null
             ? "Brak nadchodzących wydarzeń w kalendarzu"
             : $"Najbliższe: {next.Title} {next.Stars} – " +

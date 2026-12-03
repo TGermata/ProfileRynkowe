@@ -27,18 +27,31 @@ public sealed class CalendarStore
                 source     TEXT    NOT NULL,               -- rules / fred / ics:<nazwa> / wsh / user
                 title      TEXT    NOT NULL,
                 category   TEXT    NOT NULL,               -- Macro / Fomc / Expiration / Earnings / Holiday / EarlyClose / User / Imported
-                importance INTEGER NOT NULL,               -- 1–3
+                importance INTEGER NOT NULL,               -- 1–3 (★★★★ – kolumna special)
                 start_ms   INTEGER NOT NULL,               -- początek, ms od 1970 (UTC)
                 end_ms     INTEGER,                        -- koniec (opcjonalnie)
                 all_day    INTEGER NOT NULL,
                 symbol     TEXT,
                 notes      TEXT    NOT NULL DEFAULT '',
                 hidden     INTEGER NOT NULL DEFAULT 0,
-                updated_at TEXT    NOT NULL
+                updated_at TEXT    NOT NULL,
+                on_chart   INTEGER,                        -- na wykresach: NULL – wg wagi z ustawień, 1/0 – wybór użytkownika
+                special    INTEGER NOT NULL DEFAULT 0      -- 1 – szczególnie ważne (★★★★), ustawia użytkownik
             );
             CREATE INDEX IF NOT EXISTS ix_calendar_events_start ON calendar_events (start_ms);
             """;
         command.ExecuteNonQuery();
+
+        // Baza z wcześniejszej wersji – bez nowszych kolumn.
+        foreach (var (column, definition) in new[] { ("on_chart", "INTEGER"), ("special", "INTEGER NOT NULL DEFAULT 0") })
+        {
+            command.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('calendar_events') WHERE name = '{column}'";
+            if (Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+            {
+                command.CommandText = $"ALTER TABLE calendar_events ADD COLUMN {column} {definition}";
+                command.ExecuteNonQuery();
+            }
+        }
     }
 
     /// <summary>Kalendarz w głównej bazie danych rynkowych.</summary>
@@ -114,24 +127,74 @@ public sealed class CalendarStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            INSERT OR REPLACE INTO calendar_events (id, source, title, category, importance, start_ms, end_ms, all_day, symbol, notes, hidden, updated_at)
-            VALUES ($id, $src, $t, $c, $imp, $s, $e, $ad, $sym, $n, $h, $u)
+            INSERT OR REPLACE INTO calendar_events (id, source, title, category, importance, start_ms, end_ms, all_day, symbol, notes, hidden, on_chart, special, updated_at)
+            VALUES ($id, $src, $t, $c, $imp, $s, $e, $ad, $sym, $n, $h, $oc, $sp, $u)
             """;
         AddEvent(command, e, DateTimeOffset.UtcNow.ToString("o", CultureInfo.InvariantCulture));
         command.Parameters.AddWithValue("$n", e.Notes);
         command.Parameters.AddWithValue("$h", e.Hidden ? 1 : 0);
+        command.Parameters.AddWithValue("$oc", OnChartValue(e.OnChart));
+        command.Parameters.AddWithValue("$sp", e.IsSpecial ? 1 : 0);
         command.ExecuteNonQuery();
     }
 
-    /// <summary>Zmienia tylko ukrycie i notatkę (wydarzenia ze źródeł).</summary>
-    public void SetUserFields(string id, bool hidden, string notes)
+    /// <summary>
+    /// Oznacza wydarzenia jako szczególnie ważne (★★★★) albo zdejmuje oznaczenie – własne terminy i wydarzenia ze źródeł;
+    /// przeżywa synchronizacje. Zwraca liczbę zmienionych.
+    /// </summary>
+    public int SetSpecial(IReadOnlyCollection<string> ids, bool special)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE calendar_events SET special = $sp WHERE id = $id";
+        command.Parameters.AddWithValue("$sp", special ? 1 : 0);
+        var pId = command.Parameters.Add("$id", SqliteType.Text);
+        var changed = 0;
+        foreach (var id in ids)
+        {
+            pId.Value = id;
+            changed += command.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+        return changed;
+    }
+
+    /// <summary>
+    /// Ustawia „na wykresie” wydarzeń (null – wg wagi z ustawień). Wybór przeżywa synchronizacje. Zwraca liczbę zmienionych.
+    /// </summary>
+    public int SetOnChart(IReadOnlyCollection<string> ids, bool? onChart)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE calendar_events SET on_chart = $oc WHERE id = $id";
+        command.Parameters.AddWithValue("$oc", OnChartValue(onChart));
+        var pId = command.Parameters.Add("$id", SqliteType.Text);
+        var changed = 0;
+        foreach (var id in ids)
+        {
+            pId.Value = id;
+            changed += command.ExecuteNonQuery();
+        }
+
+        transaction.Commit();
+        return changed;
+    }
+
+    private static object OnChartValue(bool? onChart) => onChart is { } v ? v ? 1 : 0 : DBNull.Value;
+
+    /// <summary>Zmienia tylko pola użytkownika: ukrycie, notatkę i „szczególnie ważne” (wydarzenia ze źródeł).</summary>
+    public void SetUserFields(string id, bool hidden, string notes, bool special)
     {
         using var connection = Open();
         using var command = connection.CreateCommand();
-        command.CommandText = "UPDATE calendar_events SET hidden = $h, notes = $n WHERE id = $id";
+        command.CommandText = "UPDATE calendar_events SET hidden = $h, notes = $n, special = $sp WHERE id = $id";
         command.Parameters.AddWithValue("$id", id);
         command.Parameters.AddWithValue("$h", hidden ? 1 : 0);
         command.Parameters.AddWithValue("$n", notes);
+        command.Parameters.AddWithValue("$sp", special ? 1 : 0);
         command.ExecuteNonQuery();
     }
 
@@ -143,6 +206,44 @@ public sealed class CalendarStore
         command.CommandText = "DELETE FROM calendar_events WHERE source = $src";
         command.Parameters.AddWithValue("$src", source);
         return command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// Usuwa wydarzenia wszystkich źródeł zaczynających się od <paramref name="prefix"/> (np. „ics:”), których nie ma w
+    /// <paramref name="keep"/> – źródła wyłączone albo usunięte w Ustawieniach. Zwraca liczbę usuniętych wydarzeń.
+    /// </summary>
+    public int DeleteSourcesExcept(string prefix, IReadOnlyCollection<string> keep)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+
+        var sources = new List<string>();
+        using (var select = connection.CreateCommand())
+        {
+            // substr zamiast LIKE – nazwa źródła może zawierać % albo _.
+            select.CommandText = "SELECT DISTINCT source FROM calendar_events WHERE substr(source, 1, length($p)) = $p";
+            select.Parameters.AddWithValue("$p", prefix);
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                sources.Add(reader.GetString(0));
+            }
+        }
+
+        var deleted = 0;
+        using (var delete = connection.CreateCommand())
+        {
+            delete.CommandText = "DELETE FROM calendar_events WHERE source = $src";
+            var pSrc = delete.Parameters.Add("$src", SqliteType.Text);
+            foreach (var source in sources.Where(s => !keep.Contains(s)))
+            {
+                pSrc.Value = source;
+                deleted += delete.ExecuteNonQuery();
+            }
+        }
+
+        transaction.Commit();
+        return deleted;
     }
 
     /// <summary>Usuwa wydarzenie.</summary>
@@ -161,8 +262,8 @@ public sealed class CalendarStore
         using var connection = Open();
         using var command = connection.CreateCommand();
         command.CommandText = """
-            SELECT id, source, title, category, importance, start_ms, end_ms, all_day, symbol, notes, hidden
-            FROM calendar_events WHERE start_ms >= $from AND start_ms <= $to ORDER BY start_ms, importance DESC
+            SELECT id, source, title, category, importance, start_ms, end_ms, all_day, symbol, notes, hidden, on_chart, special
+            FROM calendar_events WHERE start_ms >= $from AND start_ms <= $to ORDER BY start_ms, special DESC, importance DESC
             """;
         command.Parameters.AddWithValue("$from", from.ToUnixTimeMilliseconds());
         command.Parameters.AddWithValue("$to", to.ToUnixTimeMilliseconds());
@@ -176,13 +277,14 @@ public sealed class CalendarStore
                 reader.GetString(1),
                 reader.GetString(2),
                 Enum.TryParse<MarketEventCategory>(reader.GetString(3), out var category) ? category : MarketEventCategory.Imported,
-                reader.GetInt32(4),
+                reader.GetInt64(12) != 0 ? MarketEvent.SpecialImportance : reader.GetInt32(4),
                 DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)),
                 reader.IsDBNull(6) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(6)),
                 reader.GetInt64(7) != 0,
                 reader.IsDBNull(8) ? null : reader.GetString(8),
                 reader.GetString(9),
-                reader.GetInt64(10) != 0));
+                reader.GetInt64(10) != 0,
+                reader.IsDBNull(11) ? null : reader.GetInt64(11) != 0));
         }
 
         return result;

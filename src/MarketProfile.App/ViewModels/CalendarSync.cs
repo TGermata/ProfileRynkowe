@@ -81,10 +81,19 @@ public static class CalendarSync
             statuses.Add(new CalendarSourceStatus(release.Name, count, null, now));
         }
 
-        // Kalendarze ICS.
-        foreach (var ics in settings.IcsSources.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Location)))
+        // Kalendarze ICS. Wydarzenia źródeł wyłączonych albo usuniętych w Ustawieniach są kasowane – inaczej zostałyby
+        // w kalendarzu na stałe (bez aktualizacji) i dublowałyby źródło o tej samej zawartości.
+        var activeIcs = settings.IcsSources.Where(s => s.Enabled && !string.IsNullOrWhiteSpace(s.Location)).ToList();
+        var activeIcsSources = activeIcs.Select(s => IcsCalendar.SourceFor(IcsName(s.Name))).ToHashSet(StringComparer.Ordinal);
+        var removed = await Task.Run(() => store.DeleteSourcesExcept(IcsCalendar.SourceFor(string.Empty), activeIcsSources), token);
+        if (removed > 0)
         {
-            var name = string.IsNullOrWhiteSpace(ics.Name) ? "Kalendarz" : ics.Name.Trim();
+            AppLog.Info("Kalendarz", $"usunięto {removed} wydarzeń wyłączonych kalendarzy ICS");
+        }
+
+        foreach (var ics in activeIcs)
+        {
+            var name = IcsName(ics.Name);
             var result = await IcsCalendar.ImportAsync(ics.Location, name, MarketEventCategory.Imported, ics.Importance, from, to, token);
             if (result.Error is { } error)
             {
@@ -147,11 +156,18 @@ public static class CalendarSync
             UsMarketCalendar.AtEastern(e.Date, hour, minute), AllDay: allDay, Symbol: e.Symbol);
     };
 
+    /// <summary>Nazwa kalendarza ICS (pusta – „Kalendarz”).</summary>
+    private static string IcsName(string? name) => string.IsNullOrWhiteSpace(name) ? "Kalendarz" : name.Trim();
+
     /// <summary>Godzina "HH:mm" (błędna – 08:30).</summary>
     public static (int Hour, int Minute) ParseTime(string text) =>
         TimeOnly.TryParseExact(text?.Trim(), "H:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)
             ? (time.Hour, time.Minute)
             : (8, 30);
+
+    /// <summary>Grupa źródła do filtrów wykresów: wszystkie publikacje FRED – „fred”, pozostałe bez zmian.</summary>
+    public static string SourceGroup(string source) =>
+        source.StartsWith("fred:", StringComparison.Ordinal) ? "fred" : source;
 
     /// <summary>Nazwa źródła do wyświetlenia.</summary>
     public static string SourceDisplayName(string source, CalendarSettings settings)

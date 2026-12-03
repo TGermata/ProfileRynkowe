@@ -1,9 +1,13 @@
+claude
+
+
 # Market Profile / TPO
 
 Aplikacja desktopowa (C# / .NET, WPF) do rysowania wykresów Market Profile (TPO) i profilu wolumenowego
 na danych z Interactive Brokers – na żywo, z opóźnieniem lub w symulacji z lokalnej bazy danych.
 
 ## Najważniejsze funkcje
+
 - Profile TPO dla sesji dziennej i nocnej (godziny i strefa czasowa osobno dla każdego instrumentu).
 - POC, Value Area, Initial Balance, HalfBack, strzałki otwarcia i zamknięcia, zegar bieżącego okresu TPO.
 - Rozbijanie i łączenie profili, tryb Split (Expanded) z kreskami połowy słupków.
@@ -17,6 +21,7 @@ na danych z Interactive Brokers – na żywo, z opóźnieniem lub w symulacji z 
 - Zapis danych do lokalnej bazy SQLite i symulacja (odtwarzanie) z regulacją prędkości.
 
 ## Struktura
+
 - `src/MarketProfile.Core` – model danych i obliczenia profilu (bez warstwy prezentacji).
 - `src/MarketProfile.DataFeed` – generator danych, baza SQLite, odtwarzanie symulacji.
 - `src/MarketProfile.DataFeed.IB` – połączenie z Interactive Brokers (TWS / IB Gateway).
@@ -25,6 +30,7 @@ na danych z Interactive Brokers – na żywo, z opóźnieniem lub w symulacji z 
 - `tests/MarketProfile.Core.Tests` – testy.
 
 ## Kompilacja
+
 Wymagany .NET SDK 11 (Windows).
 
 Biblioteka TWS API od Interactive Brokers **nie jest częścią repozytorium**. Pobierz ją z
@@ -40,6 +46,7 @@ dotnet test MarketProfile.slnx
 Ustawienia użytkownika i rysunki są zapisywane w `%AppData%\MarketProfile`.
 
 ## IBKR Web API (bez TWS)
+
 Źródło „Interactive Brokers – IBKR Web API” łączy się bezpośrednio z `api.ibkr.com` kluczami OAuth 1.0a
 (consumer key, access token, access token secret, prywatny klucz podpisu, prywatny klucz szyfrowania, `dhparam.pem`),
 wygenerowanymi w portalu IBKR dla Twojego konta.
@@ -50,6 +57,7 @@ wygenerowanymi w portalu IBKR dla Twojego konta.
 repozytorium – `.gitignore` dodatkowo blokuje `*.pem`, `*.key`, `*.secret` i podobne.
 
 Ograniczenia Web API względem TWS API:
+
 - brak historii ticków – w tle pobierane są tylko świece 1-min i D/W/M (symulacja korzysta ze świec),
 - transakcje na żywo składane ze strumienia notowań (bez tick-by-tick),
 - świece D/W/M kontraktów futures tylko z bieżącego kontraktu (brak kontraktu ciągłego),

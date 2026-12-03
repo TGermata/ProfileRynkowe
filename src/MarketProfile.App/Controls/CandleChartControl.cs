@@ -101,6 +101,39 @@ public sealed class CandleChartControl : FrameworkElement
         set => SetValue(DisplayTimeZoneProperty, value);
     }
 
+    public static readonly DependencyProperty EventMarkersProperty = DependencyProperty.Register(
+        nameof(EventMarkers), typeof(IReadOnlyList<CandleEventMarker>), typeof(CandleChartControl),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Wydarzenia kalendarza – pionowe linie przy świecach wydarzeń (null / puste – brak).</summary>
+    public IReadOnlyList<CandleEventMarker>? EventMarkers
+    {
+        get => (IReadOnlyList<CandleEventMarker>?)GetValue(EventMarkersProperty);
+        set => SetValue(EventMarkersProperty, value);
+    }
+
+    public static readonly DependencyProperty MarkerBrushProperty = DependencyProperty.Register(
+        nameof(MarkerBrush), typeof(Brush), typeof(CandleChartControl),
+        new FrameworkPropertyMetadata(Brushes.Orange, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Kolor linii i opisów wydarzeń (kolor pasa z ustawień kalendarza).</summary>
+    public Brush MarkerBrush
+    {
+        get => (Brush)GetValue(MarkerBrushProperty);
+        set => SetValue(MarkerBrushProperty, value);
+    }
+
+    public static readonly DependencyProperty SpecialMarkerBrushProperty = DependencyProperty.Register(
+        nameof(SpecialMarkerBrush), typeof(Brush), typeof(CandleChartControl),
+        new FrameworkPropertyMetadata(Brushes.HotPink, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Kolor wydarzeń szczególnie ważnych (★★★★) – linia (grubsza) i opis.</summary>
+    public Brush SpecialMarkerBrush
+    {
+        get => (Brush)GetValue(SpecialMarkerBrushProperty);
+        set => SetValue(SpecialMarkerBrushProperty, value);
+    }
+
     public static readonly DependencyProperty ShowDateAxisProperty = DependencyProperty.Register(
         nameof(ShowDateAxis), typeof(bool), typeof(CandleChartControl),
         new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.AffectsRender));
@@ -414,6 +447,10 @@ public sealed class CandleChartControl : FrameworkElement
 
         dc.Pop();
 
+        // Wydarzenia kalendarza – pionowe linie przy świecach wydarzeń, opisy u góry obszaru cen.
+        var markersByBar = MarkersByBar(bars, first, last);
+        DrawEventMarkers(dc, markersByBar, plotTop, plotBottom, plotRight);
+
         // Znacznik końca wykresu (przeciągany myszą – wolne miejsce za najnowszą świecą).
         DrawMarginMarker(dc, plotTop, plotBottom);
 
@@ -451,7 +488,8 @@ public sealed class CandleChartControl : FrameworkElement
             }
         }
 
-        DrawInfo(dc, bars, hovered, style, averages, plotRight);
+        DrawInfo(dc, bars, hovered, style, averages, plotRight,
+            hover is { } hoverIndex && markersByBar.TryGetValue(hoverIndex, out var hoveredEvents) ? hoveredEvents : null);
         PublishViewport(new CandleViewport(bars, Interval, _slot, _endIndex, first, last, hover, DisplayTimeZone));
     }
 
@@ -551,7 +589,8 @@ public sealed class CandleChartControl : FrameworkElement
 
     /// <summary>Opis świecy u góry: data, OHLC, zmiana względem poprzedniego zamknięcia, wolumen, wartości SMA.</summary>
     private void DrawInfo(DrawingContext dc, IReadOnlyList<Bar> bars, int index, CandleChartAppearance style,
-        IReadOnlyList<(MovingAverageLine Line, decimal?[] Values)> averages, double plotRight)
+        IReadOnlyList<(MovingAverageLine Line, decimal?[] Values)> averages, double plotRight,
+        IReadOnlyList<CandleEventMarker>? events = null)
     {
         var bar = bars[index];
         var change = index > 0 && bars[index - 1].Close != 0
@@ -591,6 +630,131 @@ public sealed class CandleChartControl : FrameworkElement
         {
             Part($"{line.Label} {(values[index] is { } v ? FormatPrice(RoundToTick(v)) : "–")}", line.Brush);
         }
+
+        if (events is { Count: > 0 })
+        {
+            Part("⚑ " + string.Join(" · ", events.Select(e => e.Text)), events.Any(e => e.IsSpecial) ? SpecialMarkerBrush : MarkerBrush);
+        }
+    }
+
+    // =====================================================================
+    // Wydarzenia kalendarza
+    // =====================================================================
+
+    private static readonly Brush StarFullBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0xD5, 0x4F)));
+    private static readonly Brush StarEmptyBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x6B, 0x73, 0x80)));
+
+    /// <summary>Opis wydarzenia „★★☆ tytuł” – pełne gwiazdki złote, puste szare (jak na wykresie TPO).</summary>
+    private FormattedText StarredMarkerText(CandleEventMarker marker)
+    {
+        if (marker.IsSpecial)
+        {
+            // Szczególnie ważne (★★★★) – cały opis w kolorze wagi szczególnej, pogrubiony.
+            var special = CreateText(marker.Text, 11, SpecialMarkerBrush, UiTypeface);
+            special.SetFontWeight(FontWeights.Bold);
+            return special;
+        }
+
+        var text = CreateText(marker.Text, 11, MarkerBrush, UiTypeface);
+        if (marker.Importance > 0)
+        {
+            var full = Math.Min(3, marker.Importance);
+            text.SetForegroundBrush(StarFullBrush, 0, full);
+            text.SetForegroundBrush(StarEmptyBrush, full, 3 - full);
+            text.SetFontWeight(FontWeights.Bold, 0, 3);
+        }
+
+        return text;
+    }
+
+    private static readonly Brush MarkerLabelBackground = Frozen(new SolidColorBrush(Color.FromArgb(0xD8, 0x14, 0x17, 0x1C)));
+
+    /// <summary>Wydarzenia przypisane do widocznych świec (indeks świecy → wydarzenia).</summary>
+    private Dictionary<int, List<CandleEventMarker>> MarkersByBar(IReadOnlyList<Bar> bars, int first, int last)
+    {
+        var result = new Dictionary<int, List<CandleEventMarker>>();
+        if (EventMarkers is not { Count: > 0 } markers)
+        {
+            return result;
+        }
+
+        foreach (var marker in markers)
+        {
+            if (MarketProfile.Core.Calendar.CalendarBarIndex.Find(bars, Interval, marker.Time, marker.EtDate, marker.AllDay) is { } i &&
+                i >= first && i <= last)
+            {
+                if (!result.TryGetValue(i, out var list))
+                {
+                    result[i] = list = [];
+                }
+
+                list.Add(marker);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Przerywana pionowa linia przy świecy wydarzenia i opisy (jeden pod drugim) u góry obszaru cen.</summary>
+    private void DrawEventMarkers(DrawingContext dc, Dictionary<int, List<CandleEventMarker>> markersByBar,
+        double plotTop, double plotBottom, double plotRight)
+    {
+        if (markersByBar.Count == 0)
+        {
+            return;
+        }
+
+        var pen = new Pen(MarkerBrush, 1) { DashStyle = DashStyles.Dash };
+        var specialPen = new Pen(SpecialMarkerBrush, 2) { DashStyle = DashStyles.Dash };
+        var showLabels = _slot >= 3; // przy bardzo gęstych świecach same linie (opis – w pasku u góry po najechaniu)
+        dc.PushClip(new RectangleGeometry(new Rect(0, plotTop, plotRight, Math.Max(0, plotBottom - plotTop))));
+
+        // Opisy pionowo wzdłuż linii (z góry na dół), tuż po jej prawej stronie. Gdy opis nachodziłby na opis sąsiedniej
+        // świecy (kolejne dni), zaczyna się niżej – pod tamtym; gdy nie mieści się do dołu – sama linia.
+        var placed = new List<Rect>();
+        foreach (var (index, events) in markersByBar.OrderBy(p => p.Key))
+        {
+            var x = Math.Round(XOf(index)) + 0.5;
+            dc.DrawLine(events.Any(e => e.IsSpecial) ? specialPen : pen, new Point(x, plotTop), new Point(x, plotBottom));
+            if (!showLabels)
+            {
+                continue;
+            }
+
+            var column = x + 2;
+            foreach (var e in events)
+            {
+                var text = StarredMarkerText(e);
+                var box = new Rect(column, plotTop + 4, text.Height + 2, text.Width + 4);
+                for (var guard = 0; guard < 50; guard++)
+                {
+                    var hit = placed.FirstOrDefault(r => r.IntersectsWith(box));
+                    if (hit == default)
+                    {
+                        break;
+                    }
+
+                    box.Y = hit.Bottom + 6;
+                }
+
+                if (box.Bottom > plotBottom - 2)
+                {
+                    continue;
+                }
+
+                placed.Add(box);
+                dc.DrawRoundedRectangle(MarkerLabelBackground, null, box, 3, 3);
+                // Obrót o 90° wokół (px, y): tekst biegnie w dół, jego wysokość – w lewo od px.
+                var px = box.Right - 1;
+                var y = box.Top + 2;
+                dc.PushTransform(new RotateTransform(90, px, y));
+                dc.DrawText(text, new Point(px, y));
+                dc.Pop();
+                column = box.Right + 2; // kilka wydarzeń przy jednej świecy – kolumny obok siebie
+            }
+        }
+
+        dc.Pop();
     }
 
     private decimal RoundToTick(decimal price) =>

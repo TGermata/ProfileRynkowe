@@ -179,6 +179,17 @@ public sealed class CalendarTests
     }
 
     [Fact]
+    public void CheckIcsText_ExplainsHtmlInsteadOfCalendar()
+    {
+        const string html = "<!doctype html><html><head><title>Sign in</title></head></html>";
+
+        Assert.Null(IcsCalendar.CheckIcsText("BEGIN:VCALENDAR\r\nEND:VCALENDAR", new Uri("https://calendar.google.com/x.ics")));
+        Assert.Contains("Adres tajny", IcsCalendar.CheckIcsText(html, new Uri("https://accounts.google.com/v3/signin/identifier")));
+        Assert.Contains("strona WWW", IcsCalendar.CheckIcsText(html, new Uri("https://example.com/cal")));
+        Assert.Contains("plik nie jest kalendarzem", IcsCalendar.CheckIcsText(html, null));
+    }
+
+    [Fact]
     public void Ics_ExportRoundTrip()
     {
         var start = new DateTimeOffset(2026, 12, 10, 13, 30, 0, TimeSpan.Zero);
@@ -235,7 +246,7 @@ public sealed class CalendarTests
                 from.AddDays(day));
 
             store.ReplaceSource("fred", [E("cpi", 9), E("nfp", 4)], from, to);
-            store.SetUserFields("fred:cpi", hidden: true, notes: "pomiń");
+            store.SetUserFields("fred:cpi", hidden: true, notes: "pomiń", special: false);
             store.Save(new MarketEvent("user:1", MarketEvent.UserSource, "własny", MarketEventCategory.User, 1, from.AddDays(2)));
 
             // Druga synchronizacja: NFP zniknęło ze źródła, CPI przesunięte o dzień.
@@ -252,6 +263,142 @@ public sealed class CalendarTests
             // Usunięcie całego źródła – własny termin zostaje.
             Assert.Equal(1, store.DeleteSource("fred"));
             Assert.Single(store.Read(from, to), e => e.IsUser);
+        }
+        finally
+        {
+            foreach (var file in Directory.GetFiles(Path.GetTempPath(), Path.GetFileName(path) + "*"))
+            {
+                File.Delete(file);
+            }
+        }
+    }
+
+    [Fact]
+    public void Store_DeleteSourcesExceptRemovesOnlyInactiveIcsSources()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"calendar-{Guid.NewGuid():N}.db");
+        try
+        {
+            var store = new CalendarStore(path);
+            var from = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+            var to = from.AddMonths(1);
+            MarketEvent E(string source, string key) => new(MarketEvent.MakeId(source, key), source, key, MarketEventCategory.Imported, 2,
+                from.AddDays(3));
+
+            store.ReplaceSource("ics:Google", [E("ics:Google", "a")], from, to);
+            store.ReplaceSource("ics:Larry 100%", [E("ics:Larry 100%", "b")], from, to);
+            store.ReplaceSource("fred:10", [E("fred:10", "cpi")], from, to);
+            store.Save(new MarketEvent("user:1", MarketEvent.UserSource, "własny", MarketEventCategory.User, 1, from.AddDays(2)));
+
+            // Aktywny tylko Google – wyłączony „Larry 100%” znika, FRED i własne terminy nietknięte.
+            Assert.Equal(1, store.DeleteSourcesExcept(IcsCalendar.SourceFor(string.Empty), new HashSet<string> { "ics:Google" }));
+            var sources = store.Read(from, to).Select(e => e.Source).Order().ToList();
+            Assert.Equal(["fred:10", "ics:Google", MarketEvent.UserSource], sources);
+
+            // Brak aktywnych kalendarzy ICS – znikają wszystkie.
+            Assert.Equal(1, store.DeleteSourcesExcept("ics:", new HashSet<string>()));
+            Assert.DoesNotContain(store.Read(from, to), e => e.Source.StartsWith("ics:", StringComparison.Ordinal));
+        }
+        finally
+        {
+            foreach (var file in Directory.GetFiles(Path.GetTempPath(), Path.GetFileName(path) + "*"))
+            {
+                File.Delete(file);
+            }
+        }
+    }
+
+    [Fact]
+    public void CalendarBarIndex_PicksBarOfEvent()
+    {
+        static Bar B(DateTimeOffset t) => new(t, 1, 1, 1, 1, 0);
+        static DateTimeOffset Utc(int m, int d, int h = 0, int min = 0) => new(2026, m, d, h, min, 0, TimeSpan.Zero);
+
+        // Świece dzienne pn–pt 23–27.11 (czw. 26.11 – święto, brak świecy).
+        var daily = new[] { B(Utc(11, 23)), B(Utc(11, 24)), B(Utc(11, 25)), B(Utc(11, 27)) };
+        Assert.Equal(1, CalendarBarIndex.Find(daily, BarInterval.Day, default, D(2026, 11, 24), allDay: true));
+        Assert.Equal(3, CalendarBarIndex.Find(daily, BarInterval.Day, default, D(2026, 11, 26), allDay: true)); // święto → następna
+        Assert.Null(CalendarBarIndex.Find(daily, BarInterval.Day, default, D(2026, 12, 7), allDay: true));      // po ostatniej świecy
+
+        // Tygodniowe: świeca z poniedziałkiem tygodnia wydarzenia.
+        var weekly = new[] { B(Utc(11, 16)), B(Utc(11, 23)), B(Utc(11, 30)) };
+        Assert.Equal(1, CalendarBarIndex.Find(weekly, BarInterval.Week, default, D(2026, 11, 25), allDay: true));
+
+        // 30 min (SPX, 9:30–16:00 ET = 14:30–21:00 UTC w grudniu).
+        var intraday = Enumerable.Range(0, 13).Select(i => B(Utc(12, 2, 14, 30).AddMinutes(30 * i))).ToArray();
+        var cpi = new DateTimeOffset(2026, 12, 2, 10, 0, 0, TimeSpan.FromHours(-5));
+        Assert.Equal(1, CalendarBarIndex.Find(intraday, BarInterval.Minutes30, cpi, D(2026, 12, 2), allDay: false));
+        var preOpen = new DateTimeOffset(2026, 12, 2, 8, 30, 0, TimeSpan.FromHours(-5));
+        Assert.Equal(0, CalendarBarIndex.Find(intraday, BarInterval.Minutes30, preOpen, D(2026, 12, 2), allDay: false)); // przed sesją → pierwsza świeca dnia
+        Assert.Equal(0, CalendarBarIndex.Find(intraday, BarInterval.Minutes30, default, D(2026, 12, 2), allDay: true));
+        Assert.Null(CalendarBarIndex.Find(intraday, BarInterval.Minutes30, default, D(2026, 12, 3), allDay: true));
+    }
+
+    [Fact]
+    public void Store_OnChartChoiceSurvivesSyncAndOldDatabaseIsMigrated()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"calendar-{Guid.NewGuid():N}.db");
+        try
+        {
+            // Baza z wcześniejszej wersji – tabela bez kolumny on_chart.
+            using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+            {
+                connection.Open();
+                using var create = connection.CreateCommand();
+                create.CommandText = """
+                    CREATE TABLE calendar_events (id TEXT NOT NULL PRIMARY KEY, source TEXT NOT NULL, title TEXT NOT NULL,
+                        category TEXT NOT NULL, importance INTEGER NOT NULL, start_ms INTEGER NOT NULL, end_ms INTEGER,
+                        all_day INTEGER NOT NULL, symbol TEXT, notes TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0,
+                        updated_at TEXT NOT NULL)
+                    """;
+                create.ExecuteNonQuery();
+            }
+
+            var store = new CalendarStore(path);
+            var from = new DateTimeOffset(2026, 12, 1, 0, 0, 0, TimeSpan.Zero);
+            var to = from.AddMonths(1);
+            MarketEvent E(string key, int importance) => new(MarketEvent.MakeId("ics:G", key), "ics:G", key, MarketEventCategory.Imported,
+                importance, from.AddDays(3), AllDay: true);
+
+            store.ReplaceSource("ics:G", [E("a", 1), E("b", 2), E("c", 3)], from, to);
+            Assert.All(store.Read(from, to), e => Assert.Null(e.OnChart)); // domyślnie – wg wagi z ustawień
+
+            Assert.Equal(2, store.SetOnChart(["ics:G:a", "ics:G:b"], true));
+            store.SetOnChart(["ics:G:c"], false);
+            store.ReplaceSource("ics:G", [E("a", 1), E("b", 2), E("c", 3)], from, to); // ponowna synchronizacja
+
+            var events = store.Read(from, to).ToDictionary(e => e.Title);
+            Assert.True(events["a"].OnChart);
+            Assert.True(events["b"].OnChart);
+            Assert.False(events["c"].OnChart);
+
+            store.SetOnChart(["ics:G:a"], null);
+            Assert.Null(store.Read(from, to).Single(e => e.Title == "a").OnChart);
+
+            // Własny termin – Save zapisuje wybór.
+            store.Save(new MarketEvent("user:1", MarketEvent.UserSource, "własny", MarketEventCategory.User, 1, from.AddDays(2), OnChart: false));
+            Assert.False(store.Read(from, to).Single(e => e.IsUser).OnChart);
+
+            // Szczególnie ważne (★★★★): ustawia użytkownik, zostaje po synchronizacji (źródło nadal podaje 2).
+            store.SetUserFields("ics:G:b", hidden: false, notes: "uwaga", special: true);
+            store.ReplaceSource("ics:G", [E("a", 1), E("b", 2), E("c", 3)], from, to);
+            var b = store.Read(from, to).Single(e => e.Title == "b");
+            Assert.Equal(MarketEvent.SpecialImportance, b.Importance);
+            Assert.True(b.IsSpecial);
+            Assert.Equal("★★★★", b.Stars);
+            store.SetUserFields("ics:G:b", hidden: false, notes: "", special: false);
+            Assert.Equal(2, store.Read(from, to).Single(e => e.Title == "b").Importance);
+
+            // Szybkie oznaczanie z listy (kolumna ★★★★) – też przeżywa synchronizację.
+            Assert.Equal(1, store.SetSpecial(["ics:G:c"], true));
+            store.ReplaceSource("ics:G", [E("a", 1), E("b", 2), E("c", 3)], from, to);
+            Assert.True(store.Read(from, to).Single(e => e.Title == "c").IsSpecial);
+            store.SetSpecial(["ics:G:c"], false);
+            Assert.Equal(3, store.Read(from, to).Single(e => e.Title == "c").Importance);
+
+            // Własny termin z wagą 4 – zapis i odczyt.
+            store.Save(new MarketEvent("user:2", MarketEvent.UserSource, "ważny", MarketEventCategory.User, MarketEvent.SpecialImportance, from.AddDays(4)));
+            Assert.True(store.Read(from, to).Single(e => e.Id == "user:2").IsSpecial);
         }
         finally
         {

@@ -93,6 +93,58 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- Zakładki panelu „Wyświetlanie”: małe, ciemne, aktywna podkreślona. -->
+        <Style x:Key="PanelTab" TargetType="TabItem">
+            <Setter Property="Foreground" Value="#808894" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="Tab" Padding="7,3" Margin="0,0,1,0" BorderThickness="0,0,0,2"
+                                BorderBrush="Transparent" Background="Transparent">
+                            <ContentPresenter ContentSource="Header" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Tab" Property="BorderBrush" Value="#8FA6C4" />
+                                <Setter Property="Foreground" Value="#E0E4EA" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="#C8CDD4" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Przełącznik na pasku wykresu (wygląd jak przyciski interwału; zaznaczony = włączony). -->
+        <Style x:Key="BarToggle" TargetType="ToggleButton">
+            <Setter Property="Foreground" Value="#C8CDD4" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ToggleButton">
+                        <Border x:Name="Box" Background="#262B33" BorderBrush="#3A4250" BorderThickness="1"
+                                MinWidth="38" Height="26" Margin="0,0,4,0" CornerRadius="3" Padding="8,0">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="#3A4F6B" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#5A7598" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#7A95B8" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <!-- Narzędzie w panelu narzędzi – przełącznik (zaznaczony = włączony). -->
         <Style x:Key="ToolToggle" TargetType="ToggleButton">
             <Setter Property="Foreground" Value="#C8CDD4" />
@@ -436,8 +488,10 @@
                         <!-- Menu „Wyświetlanie”: co ma być na wykresie. Przesuwane za nagłówek, zwijane strzałką. -->
                         <controls:FloatingToolPanel x:Name="DisplayPanel" Title="⠿ Wyświetlanie" IsCollapsed="{Binding DisplayPanelCollapsed}">
                             <controls:FloatingToolPanel.Tools>
-                                <WrapPanel Orientation="Horizontal" MaxWidth="500">
-                                    <WrapPanel.Resources>
+                                <TabControl SelectedIndex="{Binding DisplayPanelTab}" Background="Transparent" BorderThickness="0,1,0,0"
+                                            BorderBrush="#2C313A" Padding="0" Focusable="False"
+                                            ItemContainerStyle="{StaticResource PanelTab}">
+                                    <TabControl.Resources>
                                         <Style TargetType="CheckBox">
                                             <Setter Property="Foreground" Value="#C8CDD4" />
                                             <Setter Property="FontSize" Value="11" />
@@ -460,98 +514,128 @@
                                             <Setter Property="Width" Value="158" />
                                             <Setter Property="Margin" Value="2,0,6,4" />
                                         </Style>
-                                    </WrapPanel.Resources>
+                                    </TabControl.Resources>
 
-                                    <StackPanel Style="{StaticResource MenuColumn}">
-                                        <TextBlock Text="Sesje" Style="{StaticResource MenuGroup}" />
-                                        <CheckBox Content="Nocna" IsChecked="{Binding ShowNightSession}" />
-                                        <CheckBox Content="Dzienna" IsChecked="{Binding ShowDaySession}" />
+                                    <TabItem Header="Profil" ToolTip="Sesje, elementy profilu, profil wolumenowy">
+                                        <WrapPanel Orientation="Horizontal" MaxWidth="340" Margin="0,4,0,0">
+                                            <StackPanel Style="{StaticResource MenuColumn}">
+                                                <TextBlock Text="Sesje" Style="{StaticResource MenuGroup}" />
+                                                <CheckBox Content="Nocna" IsChecked="{Binding ShowNightSession}" />
+                                                <CheckBox Content="Dzienna" IsChecked="{Binding ShowDaySession}" />
 
-                                        <TextBlock Text="Profil" Style="{StaticResource MenuGroup}" />
-                                        <CheckBox Content="IB – Initial Balance" IsChecked="{Binding ShowInitialBalance}" />
-                                        <CheckBox Content="Strzałka otwarcia" IsChecked="{Binding ShowOpenArrow}" />
-                                        <CheckBox Content="Strzałka zamknięcia" IsChecked="{Binding ShowCloseArrow}" />
-                                        <CheckBox Content="Wolumen bieżącego słupka" IsChecked="{Binding ShowPeriodVolume}" />
-                                        <TextBlock Text="Profil wolumenowy:" Foreground="#C8CDD4" FontSize="11" Margin="0,4,0,1" />
-                                        <ComboBox ItemsSource="{Binding VolumeModes}" DisplayMemberPath="Value" SelectedValuePath="Key"
-                                                  SelectedValue="{Binding SelectedVolumeMode}" FontSize="11" Focusable="False" />
-                                        <RadioButton GroupName="VolumeDisplay" Content="Tradycyjny (wolumen)" IsChecked="{Binding VolumeDisplayTotal}" />
-                                        <RadioButton GroupName="VolumeDisplay" Content="Różnicowy (delta kupno − sprzedaż)" IsChecked="{Binding VolumeDisplayDelta}"
-                                                     ToolTip="Słupek = wolumen kupna − wolumen sprzedaży w wierszu (zielony: przewaga kupna, czerwony: sprzedaży). Strona transakcji z notowań bid/ask; starsze ticki – reguła ticka; świece 1-min nie mają strony." />
-                                    </StackPanel>
+                                                <TextBlock Text="Profil" Style="{StaticResource MenuGroup}" />
+                                                <CheckBox Content="IB – Initial Balance" IsChecked="{Binding ShowInitialBalance}" />
+                                                <CheckBox Content="Strzałka otwarcia" IsChecked="{Binding ShowOpenArrow}" />
+                                                <CheckBox Content="Strzałka zamknięcia" IsChecked="{Binding ShowCloseArrow}" />
+                                                <CheckBox Content="Wolumen bieżącego słupka" IsChecked="{Binding ShowPeriodVolume}" />
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource MenuColumn}">
+                                                <TextBlock Text="Profil wolumenowy" Style="{StaticResource MenuGroup}" />
+                                                <ComboBox ItemsSource="{Binding VolumeModes}" DisplayMemberPath="Value" SelectedValuePath="Key"
+                                                          SelectedValue="{Binding SelectedVolumeMode}" FontSize="11" Focusable="False" />
+                                                <RadioButton GroupName="VolumeDisplay" Content="Tradycyjny (wolumen)" IsChecked="{Binding VolumeDisplayTotal}" />
+                                                <RadioButton GroupName="VolumeDisplay" Content="Różnicowy (delta kupno − sprzedaż)" IsChecked="{Binding VolumeDisplayDelta}"
+                                                             ToolTip="Słupek = wolumen kupna − wolumen sprzedaży w wierszu (zielony: przewaga kupna, czerwony: sprzedaży). Strona transakcji z notowań bid/ask; starsze ticki – reguła ticka; świece 1-min nie mają strony." />
+                                            </StackPanel>
+                                        </WrapPanel>
+                                    </TabItem>
+                                    <TabItem Header="Opisy" ToolTip="Opisy dnia na profilu, karta otwarcia, opis pod profilem">
+                                        <WrapPanel Orientation="Horizontal" MaxWidth="340" Margin="0,4,0,0">
+                                            <StackPanel Style="{StaticResource MenuColumn}">
+                                                <TextBlock Text="Opisy dnia" Style="{StaticResource MenuGroup}" />
+                                                <CheckBox Content="HB – halfback (połowa zakresu)" IsChecked="{Binding ShowHalfback}" />
+                                                <CheckBox Content="S – SETTLE (Close / wpis ręczny)" IsChecked="{Binding ShowSettle}" />
+                                                <CheckBox Content="PBL / PBH – pullback" IsChecked="{Binding ShowPullback}" />
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource MenuColumn}">
+                                                <TextBlock Text="Na profilu" Style="{StaticResource MenuGroup}" />
+                                                <CheckBox Content="Karta otwarcia" IsChecked="{Binding ShowOpeningCard}"
+                                                          ToolTip="Przy nowym profilu (symulacja i na żywo): otwarcie vs VA poprz. dnia, GAP, inwentarz, noc, HB, typ otwarcia" />
+                                                <CheckBox Content="Opis pod profilem" IsChecked="{Binding ShowNoteText}"
+                                                          ToolTip="Pod profilem dnia: migracja VA względem poprzedniego dnia (albo dzień trendowy), otwarcie względem nocy (ONH / ONL), inwentarz względem SETTLE poprzedniego dnia, GAP względem High / Low poprzedniego dnia" />
+                                            </StackPanel>
+                                        </WrapPanel>
+                                    </TabItem>
+                                    <TabItem Header="Poziomy" ToolTip="Poziomy nocy, poziomy tygodnia / miesiąca, średnie SMA">
+                                        <WrapPanel Orientation="Horizontal" MaxWidth="340" Margin="0,4,0,0">
+                                            <StackPanel Style="{StaticResource MenuColumn}">
+                                                <TextBlock Text="Poziomy nocy (ONH/ONL/ONPOC)" Style="{StaticResource MenuGroup}" TextWrapping="Wrap" />
+                                                <RadioButton GroupName="OvernightLevels" Content="Ostatni dzień" IsChecked="{Binding OvernightLevelsLastDay}" />
+                                                <RadioButton GroupName="OvernightLevels" Content="Wszystkie dni" IsChecked="{Binding OvernightLevelsAllDays}" />
+                                                <RadioButton GroupName="OvernightLevels" Content="Wyłączone" IsChecked="{Binding OvernightLevelsNone}" />
 
-                                    <StackPanel Style="{StaticResource MenuColumn}">
-                                        <TextBlock Text="Opisy dnia" Style="{StaticResource MenuGroup}" />
-                                        <CheckBox Content="HB – halfback (połowa zakresu)" IsChecked="{Binding ShowHalfback}" />
-                                        <CheckBox Content="S – SETTLE (Close / wpis ręczny)" IsChecked="{Binding ShowSettle}" />
-                                        <CheckBox Content="PBL / PBH – pullback" IsChecked="{Binding ShowPullback}" />
-                                        <CheckBox Content="Karta otwarcia" IsChecked="{Binding ShowOpeningCard}"
-                                                  ToolTip="Przy nowym profilu (symulacja i na żywo): otwarcie vs VA poprz. dnia, GAP, inwentarz, noc, HB, typ otwarcia" />
-                                        <CheckBox Content="Opis pod profilem" IsChecked="{Binding ShowNoteText}"
-                                                  ToolTip="Pod profilem dnia: migracja VA względem poprzedniego dnia (albo dzień trendowy), otwarcie względem nocy (ONH / ONL), inwentarz względem SETTLE poprzedniego dnia, GAP względem High / Low poprzedniego dnia" />
+                                                <TextBlock Text="Poziomy W/M" Style="{StaticResource MenuGroup}" />
+                                                <CheckBox Content="Pokazuj poziomy" IsChecked="{Binding ShowPeriodLevels}"
+                                                          ToolTip="HIGH / LOW poprzedniego tygodnia i miesiąca (świece sesji kasowej) na wykresie TPO (styl: Ustawienia → Wykres D/W/M)" />
+                                                <ItemsControl ItemsSource="{Binding PeriodLevelToggles}" Margin="14,0,0,0"
+                                                              IsEnabled="{Binding ShowPeriodLevels}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <CheckBox Content="{Binding Label}" IsChecked="{Binding IsVisible}" />
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource MenuColumn}">
+                                                <TextBlock Text="Średnie SMA (D)" Style="{StaticResource MenuGroup}" />
+                                                <CheckBox Content="Pokazuj średnie" IsChecked="{Binding ShowTpoAverages}"
+                                                          ToolTip="Linie / pasy średnich z wykresu dziennego na wykresie TPO (styl: Ustawienia → Wykres D/W/M)" />
+                                                <ItemsControl ItemsSource="{Binding TpoAverageToggles}" Margin="14,0,0,0"
+                                                              IsEnabled="{Binding ShowTpoAverages}">
+                                                    <ItemsControl.ItemTemplate>
+                                                        <DataTemplate>
+                                                            <CheckBox Content="{Binding Label}" IsChecked="{Binding IsVisible}" />
+                                                        </DataTemplate>
+                                                    </ItemsControl.ItemTemplate>
+                                                </ItemsControl>
 
-                                        <TextBlock Text="Poziomy nocy (ONH/ONL/ONPOC)" Style="{StaticResource MenuGroup}" TextWrapping="Wrap" />
-                                        <RadioButton GroupName="OvernightLevels" Content="Ostatni dzień" IsChecked="{Binding OvernightLevelsLastDay}" />
-                                        <RadioButton GroupName="OvernightLevels" Content="Wszystkie dni" IsChecked="{Binding OvernightLevelsAllDays}" />
-                                        <RadioButton GroupName="OvernightLevels" Content="Wyłączone" IsChecked="{Binding OvernightLevelsNone}" />
-
-                                        <TextBlock Text="Poziomy alarmowe" Style="{StaticResource MenuGroup}" />
-                                        <CheckBox Content="🔔 Alarmy dźwiękowe" IsChecked="{Binding PriceAlertsEnabled}"
-                                                  ToolTip="Dźwięk przy przebiciu poziomu alarmowego (dodawanie: prawy przycisk myszy na wykresie)" />
-                                        <CheckBox Content="Alarmy w symulacji" IsChecked="{Binding PriceAlertsInSimulation}"
-                                                  IsEnabled="{Binding PriceAlertsEnabled}" />
-
-                                        <TextBlock Text="Słabe poziomy (WEAK)" Style="{StaticResource MenuGroup}" />
-                                        <CheckBox Content="Wykrywaj automatycznie" IsChecked="{Binding WeakLevelsAutoDetect}"
-                                                  ToolTip="Po zakończeniu sesji kasowej: WEAK_HIGH / WEAK_LOW / WEAK_PROFILE do bazy i linie na wykresie. Wyłączone – tylko ręcznie (menu profilu, Analiza wstecz). Progi: Ustawienia → Instrumenty." />
-                                        <CheckBox Content="Usuwaj linie przeciętych" IsChecked="{Binding WeakLevelsAutoRemoveLines}"
-                                                  ToolTip="Gdy cena przejdzie za poziom o próg instrumentu, poziom znika z bazy, a jego linia z wykresu" />
-                                        <Button Content="Analiza wstecz" Click="OnWeakLevelsBackClick" Focusable="False" FontSize="11"
-                                                Margin="0,3,0,0" Padding="6,1" HorizontalAlignment="Left"
-                                                ToolTip="Słabe poziomy wszystkich wczytanych sesji kasowych: nieprzecięte do bazy i linie na wykresie" />
-
-                                        <!-- Symulacja ma własne linie i własną bazę poziomów – niezależne od sesji na żywo. -->
-                                        <StackPanel Visibility="{Binding IsSimulationMode, Converter={StaticResource BoolToVisibility}}">
-                                            <TextBlock Text="Symulacja: osobne linie i poziomy" Foreground="#C8CDD4" FontSize="11" Margin="0,5,0,1" TextWrapping="Wrap" />
-                                            <Button Content="Kopiuj z sesji na żywo" Click="OnCopyLiveLevelsClick" Focusable="False" FontSize="11"
-                                                    Margin="0,2,0,0" Padding="6,1" HorizontalAlignment="Left"
-                                                    ToolTip="Dopisuje do symulacji linie i słabe poziomy sesji na żywo (bieżący instrument); nic nie dubluje, sesja na żywo bez zmian" />
-                                            <Button Content="Wyczyść symulację…" Click="OnClearSimulationLevelsClick" Focusable="False" FontSize="11"
-                                                    Margin="0,3,0,0" Padding="6,1" HorizontalAlignment="Left"
-                                                    ToolTip="Usuwa wszystkie linie i słabe poziomy symulacji (bieżący instrument); sesja na żywo bez zmian" />
+                                                <!-- Symulacja ma własne linie i własną bazę poziomów – niezależne od sesji na żywo. -->
+                                                <StackPanel Visibility="{Binding IsSimulationMode, Converter={StaticResource BoolToVisibility}}">
+                                                    <TextBlock Text="Symulacja: osobne linie i poziomy" Style="{StaticResource MenuGroup}" TextWrapping="Wrap" />
+                                                    <Button Content="Kopiuj z sesji na żywo" Click="OnCopyLiveLevelsClick" Focusable="False" FontSize="11"
+                                                            Margin="0,2,0,0" Padding="6,1" HorizontalAlignment="Left"
+                                                            ToolTip="Dopisuje do symulacji linie i słabe poziomy sesji na żywo (bieżący instrument); nic nie dubluje, sesja na żywo bez zmian" />
+                                                    <Button Content="Wyczyść symulację…" Click="OnClearSimulationLevelsClick" Focusable="False" FontSize="11"
+                                                            Margin="0,3,0,0" Padding="6,1" HorizontalAlignment="Left"
+                                                            ToolTip="Usuwa wszystkie linie i słabe poziomy symulacji (bieżący instrument); sesja na żywo bez zmian" />
+                                                </StackPanel>
+                                            </StackPanel>
+                                        </WrapPanel>
+                                    </TabItem>
+                                    <TabItem Header="Alarmy" ToolTip="Poziomy alarmowe i słabe poziomy (WEAK)">
+                                        <WrapPanel Orientation="Horizontal" MaxWidth="340" Margin="0,4,0,0">
+                                            <StackPanel Style="{StaticResource MenuColumn}">
+                                                <TextBlock Text="Poziomy alarmowe" Style="{StaticResource MenuGroup}" />
+                                                <CheckBox Content="🔔 Alarmy dźwiękowe" IsChecked="{Binding PriceAlertsEnabled}"
+                                                          ToolTip="Dźwięk przy przebiciu poziomu alarmowego (dodawanie: prawy przycisk myszy na wykresie)" />
+                                                <CheckBox Content="Alarmy w symulacji" IsChecked="{Binding PriceAlertsInSimulation}"
+                                                          IsEnabled="{Binding PriceAlertsEnabled}" />
+                                            </StackPanel>
+                                            <StackPanel Style="{StaticResource MenuColumn}">
+                                                <TextBlock Text="Słabe poziomy (WEAK)" Style="{StaticResource MenuGroup}" />
+                                                <CheckBox Content="Wykrywaj automatycznie" IsChecked="{Binding WeakLevelsAutoDetect}"
+                                                          ToolTip="Po zakończeniu sesji kasowej: WEAK_HIGH / WEAK_LOW / WEAK_PROFILE do bazy i linie na wykresie. Wyłączone – tylko ręcznie (menu profilu, Analiza wstecz). Progi: Ustawienia → Instrumenty." />
+                                                <CheckBox Content="Usuwaj linie przeciętych" IsChecked="{Binding WeakLevelsAutoRemoveLines}"
+                                                          ToolTip="Gdy cena przejdzie za poziom o próg instrumentu, poziom znika z bazy, a jego linia z wykresu" />
+                                                <Button Content="Analiza wstecz" Click="OnWeakLevelsBackClick" Focusable="False" FontSize="11"
+                                                        Margin="0,3,0,0" Padding="6,1" HorizontalAlignment="Left"
+                                                        ToolTip="Słabe poziomy wszystkich wczytanych sesji kasowych: nieprzecięte do bazy i linie na wykresie" />
+                                            </StackPanel>
+                                        </WrapPanel>
+                                    </TabItem>
+                                    <TabItem Header="Kalendarz" ToolTip="Wydarzenia kalendarza na wykresie TPO i ich filtr (waga, rodzaj, źródło)">
+                                        <StackPanel Margin="2,4,6,4" MaxWidth="330" HorizontalAlignment="Left">
+                                            <TextBlock Text="Wydarzenia na wykresie TPO" Style="{StaticResource MenuGroup}" />
+                                            <CheckBox Content="Pokazuj wydarzenia" IsChecked="{Binding ShowCalendarOnChart}"
+                                                      ToolTip="Zbliżające się wydarzenia (CPI, FOMC…) jako pomarańczowy pas za bieżącym profilem, minione – bledziej w ich profilach, całodniowe – etykieta pod nagłówkiem profilu (Ustawienia → Kalendarz)" />
+                                            <TextBlock Text="Filtr" Style="{StaticResource MenuGroup}" Margin="0,8,0,0" />
+                                            <!-- Filtr wydarzeń TPO – zawęża wydarzenia zaznaczone „📈 Na wykresie” w zakładce Kalendarz. -->
+                                            <Border IsEnabled="{Binding ShowCalendarOnChart}" Margin="0,2,0,0">
+                                                <controls:EventFilterPanel DataContext="{Binding TpoEventFilter}" ShowTitle="False" />
+                                            </Border>
                                         </StackPanel>
-                                    </StackPanel>
-
-                                    <StackPanel Style="{StaticResource MenuColumn}">
-                                        <TextBlock Text="Średnie SMA (D)" Style="{StaticResource MenuGroup}" />
-                                        <CheckBox Content="Pokazuj średnie" IsChecked="{Binding ShowTpoAverages}"
-                                                  ToolTip="Linie / pasy średnich z wykresu dziennego na wykresie TPO (styl: Ustawienia → Wykres D/W/M)" />
-                                        <ItemsControl ItemsSource="{Binding TpoAverageToggles}" Margin="14,0,0,0"
-                                                      IsEnabled="{Binding ShowTpoAverages}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <CheckBox Content="{Binding Label}" IsChecked="{Binding IsVisible}" />
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-
-                                        <TextBlock Text="Poziomy W/M" Style="{StaticResource MenuGroup}" />
-                                        <CheckBox Content="Pokazuj poziomy" IsChecked="{Binding ShowPeriodLevels}"
-                                                  ToolTip="HIGH / LOW poprzedniego tygodnia i miesiąca (świece sesji kasowej) na wykresie TPO (styl: Ustawienia → Wykres D/W/M)" />
-                                        <ItemsControl ItemsSource="{Binding PeriodLevelToggles}" Margin="14,0,0,0"
-                                                      IsEnabled="{Binding ShowPeriodLevels}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <CheckBox Content="{Binding Label}" IsChecked="{Binding IsVisible}" />
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-
-                                        <TextBlock Text="Kalendarz" Style="{StaticResource MenuGroup}" />
-                                        <CheckBox Content="Wydarzenia" IsChecked="{Binding ShowCalendarOnChart}"
-                                                  ToolTip="Zbliżające się wydarzenia (CPI, FOMC…) jako pomarańczowy pas za bieżącym profilem, minione – bledziej w ich profilach (Ustawienia → Kalendarz)" />
-                                    </StackPanel>
-                                </WrapPanel>
+                                    </TabItem>
+                                </TabControl>
                             </controls:FloatingToolPanel.Tools>
                         </controls:FloatingToolPanel>
                     </Canvas>
@@ -607,6 +691,10 @@
                                         ToolTip="Skala pionowa dopasowana do widocznych świec (2× klik na osi cen).&#x0a;Skalę pionową zmienisz przeciągając oś cen w górę/w dół, kółkiem nad osią cen albo Shift+kółko." />
                                 <Button Content="⤢ Najnowsze" Padding="8,0" Height="26" Margin="3,0,0,0" Click="OnCandleFitClick"
                                         ToolTip="Najnowsze świece przy prawej krawędzi, domyślna szerokość i skala auto (2× klik na wykresie).&#x0a;Przeciągnij – przesuń (przy ręcznej skali także w pionie).&#x0a;Wolne miejsce za najnowszą świecą zmienisz, przeciągając pionową kropkowaną linię końca wykresu." />
+                                <Border Style="{StaticResource SimSeparator}" Margin="10,0" />
+                                <ToggleButton Content="⚑ Wydarzenia" Style="{StaticResource BarToggle}" IsChecked="{Binding ShowCalendarOnCandles}"
+                                              ToolTip="Wydarzenia kalendarza na wykresach świecowych (D/W/M i SPX 30 min) – pionowe linie z opisem.&#x0a;Które wydarzenia: zakładka Kalendarz → kolumna „📈” i przyciski „Na wykresach”." />
+                                <controls:EventFilterButton DataContext="{Binding CandleEventFilter}" />
                             </StackPanel>
                             <TextBlock Text="{Binding CandleInfo}" Foreground="#808894" VerticalAlignment="Center" Margin="16,0,0,0"
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding CandleInfo}" />
@@ -618,7 +706,10 @@
                                                  TickSize="{Binding CandleTickSize}"
                                                  Appearance="{Binding CandleAppearance}"
                                                  EmptyText="{Binding CandleEmptyText}"
-                                                 RightMarginPercent="{Binding CandleRightMargin}" />
+                                                 RightMarginPercent="{Binding CandleRightMargin}"
+                                                 EventMarkers="{Binding CandleEventMarkers}"
+                                                 MarkerBrush="{Binding CandleMarkerBrush}"
+                                                 SpecialMarkerBrush="{Binding CalendarSpecialBrush}" />
                 </DockPanel>
             </TabItem>
 
@@ -764,6 +855,10 @@
                                         ToolTip="Skala pionowa dopasowana do widocznych świec (2× klik na osi cen)." />
                                 <Button Content="⤢ Najnowsze" Padding="8,0" Height="26" Margin="3,0,0,0" Click="OnBroadFitClick"
                                         ToolTip="Najnowsze świece przy prawej krawędzi, domyślna szerokość i skala auto (2× klik na wykresie).&#x0a;Wolne miejsce za najnowszą świecą zmienisz, przeciągając pionową kropkowaną linię końca wykresu." />
+                                <Border Style="{StaticResource SimSeparator}" Margin="10,0" />
+                                <ToggleButton Content="⚑ Wydarzenia" Style="{StaticResource BarToggle}" IsChecked="{Binding ShowCalendarOnCandles}"
+                                              ToolTip="Wydarzenia kalendarza na wykresach świecowych (D/W/M i SPX 30 min) – pionowe linie z opisem.&#x0a;Które wydarzenia: zakładka Kalendarz → kolumna „📈” i przyciski „Na wykresach”." />
+                                <controls:EventFilterButton DataContext="{Binding BroadEventFilter}" />
                             </StackPanel>
                             <TextBlock Text="{Binding BroadInfo}" Foreground="#808894" VerticalAlignment="Center" Margin="16,0,0,0"
                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding BroadInfo}" />
@@ -848,6 +943,9 @@
                                                      Appearance="{Binding BroadAppearance}"
                                                      EmptyText="{Binding BroadEmptyText}"
                                                      RightMarginPercent="{Binding BroadRightMargin}"
+                                                     EventMarkers="{Binding BroadEventMarkers}"
+                                                     MarkerBrush="{Binding CandleMarkerBrush}"
+                                                     SpecialMarkerBrush="{Binding CalendarSpecialBrush}"
                                                      ShowDateAxis="True" />
                     </Grid>
                 </DockPanel>
@@ -868,6 +966,18 @@
                                 <ComboBox ItemsSource="{Binding CalendarImportances}" SelectedItem="{Binding CalendarMinImportance}" Width="50" />
                                 <CheckBox Content="Pokaż ukryte" IsChecked="{Binding CalendarShowHidden}" Foreground="#C8CDD4"
                                           VerticalAlignment="Center" Margin="14,0,0,0" />
+                                <TextBlock Text="Na wykresach" Foreground="#808894" VerticalAlignment="Center" Margin="20,0,6,0"
+                                           ToolTip="Zaznacza pole „📈” hurtem – dla wydarzeń widocznych teraz na liście (po filtrach zakresu, rodzaju i wagi)" />
+                                <Button Content="Wszystkie" Command="{Binding CalendarChartAllCommand}" Padding="6,2"
+                                        ToolTip="Wszystkie wydarzenia z listy na wykresach" />
+                                <Button Content="★★★" Command="{Binding CalendarChartHighCommand}" Margin="3,0,0,0" Padding="6,2"
+                                        ToolTip="Na wykresach tylko najważniejsze (★★★ i ★★★★) z listy, pozostałe odznaczone" />
+                                <Button Content="★★+" Command="{Binding CalendarChartMediumCommand}" Margin="3,0,0,0" Padding="6,2"
+                                        ToolTip="Na wykresach ★★ i ważniejsze z listy, ★ odznaczone" />
+                                <Button Content="Żadne" Command="{Binding CalendarChartNoneCommand}" Margin="3,0,0,0" Padding="6,2"
+                                        ToolTip="Odznacza wszystkie wydarzenia z listy – nie będzie ich na wykresach" />
+                                <Button Content="Domyślnie" Command="{Binding CalendarChartDefaultCommand}" Margin="3,0,0,0" Padding="6,2"
+                                        ToolTip="Usuwa ręczny wybór – na wykresach wg wagi z Ustawień → Kalendarz („na wykresie od wagi”)" />
                                 <Button Content="⟳ Synchronizuj" Command="{Binding SyncCalendarCommand}" Margin="20,0,0,0" Padding="8,2"
                                         ToolTip="Pobiera od nowa wydarzenia ze wszystkich źródeł (reguły, FRED, kalendarze ICS). Automatycznie – co kilka godzin (Ustawienia → Kalendarz)." />
                                 <Button Content="+ Własny termin" Command="{Binding NewCalendarEventCommand}" Margin="6,0,0,0" Padding="8,2" />
@@ -893,8 +1003,9 @@
                                 <CheckBox Content="Cały dzień" IsChecked="{Binding EditAllDay}" IsEnabled="{Binding EditIsUser}" Foreground="#C8CDD4"
                                           VerticalAlignment="Center" Margin="10,0,0,0" />
                                 <TextBlock Text="Waga" Foreground="#C8CDD4" VerticalAlignment="Center" Margin="12,0,6,0" />
-                                <ComboBox ItemsSource="{Binding CalendarImportances}" SelectedItem="{Binding EditImportance}" Width="50"
-                                          IsEnabled="{Binding EditIsUser}" />
+                                <ComboBox ItemsSource="{Binding CalendarEditImportances}" DisplayMemberPath="Label" SelectedValuePath="Value"
+                                          SelectedValue="{Binding EditImportance}" Width="170"
+                                          ToolTip="★★★★ – szczególnie ważne: własny kolor na wykresach (Ustawienia → Kalendarz), zostaje po synchronizacji.&#x0a;Wydarzenie ze źródła: wagę 1–3 nadaje źródło – można tylko ustawić albo zdjąć ★★★★ (potem „Zapisz”).&#x0a;Szybciej: kolumna ★★★★ na liście albo prawy przycisk na wierszu." />
                             </WrapPanel>
                             <WrapPanel Margin="0,5,0,0">
                                 <TextBlock Text="Notatka" Foreground="#C8CDD4" VerticalAlignment="Center" Margin="0,0,6,0" />
@@ -912,6 +1023,12 @@
                               AutoGenerateColumns="False" IsReadOnly="True" HeadersVisibility="Column" GridLinesVisibility="Horizontal"
                               CanUserReorderColumns="False" SelectionMode="Single" Background="#14171C" AlternationCount="2"
                               Foreground="#C8CDD4" BorderThickness="0" HorizontalGridLinesBrush="#262B33" FontSize="13">
+                        <DataGrid.ContextMenu>
+                            <ContextMenu>
+                                <MenuItem Header="★★★★ Oznacz jako szczególnie ważne" Command="{Binding MarkSpecialCommand}" />
+                                <MenuItem Header="Zdejmij oznaczenie ★★★★" Command="{Binding UnmarkSpecialCommand}" />
+                            </ContextMenu>
+                        </DataGrid.ContextMenu>
                         <DataGrid.Resources>
                             <Style TargetType="DataGridColumnHeader">
                                 <Setter Property="Background" Value="#1E2229" />
@@ -951,6 +1068,12 @@
                                     <DataTrigger Binding="{Binding IsHigh}" Value="True">
                                         <Setter Property="Foreground" Value="#FFB74D" />
                                     </DataTrigger>
+                                    <!-- Szczególnie ważne (★★★★) – kolor wagi szczególnej z ustawień. -->
+                                    <DataTrigger Binding="{Binding IsSpecial}" Value="True">
+                                        <Setter Property="Foreground"
+                                                Value="{Binding DataContext.CalendarSpecialBrush, RelativeSource={RelativeSource AncestorType=DataGrid}}" />
+                                        <Setter Property="FontWeight" Value="SemiBold" />
+                                    </DataTrigger>
                                     <DataTrigger Binding="{Binding IsPast}" Value="True">
                                         <Setter Property="Foreground" Value="#5A626E" />
                                     </DataTrigger>
@@ -962,6 +1085,33 @@
                             </Style>
                         </DataGrid.RowStyle>
                         <DataGrid.Columns>
+                            <DataGridTemplateColumn Header="📈" Width="40">
+                                <DataGridTemplateColumn.HeaderStyle>
+                                    <Style TargetType="DataGridColumnHeader" BasedOn="{StaticResource {x:Type DataGridColumnHeader}}">
+                                        <Setter Property="ToolTip" Value="Na wykresach (TPO i świecowych). Hurtem – przyciski „Na wykresach” nad listą." />
+                                    </Style>
+                                </DataGridTemplateColumn.HeaderStyle>
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding OnChart, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center" Focusable="False"
+                                                  ToolTip="Pokazuj na wykresach TPO i świecowych" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Width="48">
+                                <DataGridTemplateColumn.Header>
+                                    <TextBlock Text="★★★★" Foreground="{Binding DataContext.CalendarSpecialBrush, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                               ToolTip="Szczególnie ważne – własny kolor na wykresach, zostaje po synchronizacji" />
+                                </DataGridTemplateColumn.Header>
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <CheckBox IsChecked="{Binding Special, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  HorizontalAlignment="Center" VerticalAlignment="Center" Focusable="False"
+                                                  ToolTip="Szczególnie ważne (★★★★) – własny kolor na wykresach" />
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                             <DataGridTextColumn Header="Data" Binding="{Binding Date}" Width="130" />
                             <DataGridTextColumn Header="Godzina (ET)" Binding="{Binding TimeEt}" Width="100" />
                             <DataGridTextColumn Header="Czas lokalny" Binding="{Binding TimeLocal}" Width="95" />

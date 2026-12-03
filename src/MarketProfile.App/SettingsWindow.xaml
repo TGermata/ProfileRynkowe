@@ -1293,27 +1293,40 @@
 
                         <GroupBox Header="Kalendarze ICS (Google, Outlook, Apple)">
                             <StackPanel>
-                                <ItemsControl ItemsSource="{Binding CalendarIcsSources}">
+                                <!-- Wiersz kalendarza: adres rozciąga się z oknem, „✕ Usuń” zawsze widoczny przy prawej krawędzi. -->
+                                <ItemsControl ItemsSource="{Binding CalendarIcsSources}" HorizontalContentAlignment="Stretch">
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <StackPanel Orientation="Horizontal">
-                                                <CheckBox IsChecked="{Binding Enabled}" Margin="8,4" VerticalAlignment="Center" ToolTip="Pobieraj" />
-                                                <TextBlock Text="Nazwa" VerticalAlignment="Center" />
-                                                <TextBox Text="{Binding Name}" Width="120" />
-                                                <TextBlock Text="Adres iCal / plik" VerticalAlignment="Center" Margin="12,4,4,4" />
-                                                <TextBox Text="{Binding Location}" Width="420" />
-                                                <TextBlock Text="Waga" VerticalAlignment="Center" Margin="12,4,4,4" />
-                                                <ComboBox Width="50"
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="120" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="*" MinWidth="160" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <CheckBox Grid.Column="0" IsChecked="{Binding Enabled}" Margin="8,4" VerticalAlignment="Center"
+                                                          ToolTip="Pobieraj (odznaczony – wydarzenia tego kalendarza znikną przy synchronizacji)" />
+                                                <TextBlock Grid.Column="1" Text="Nazwa" VerticalAlignment="Center" />
+                                                <TextBox Grid.Column="2" Text="{Binding Name}" Width="Auto" />
+                                                <TextBlock Grid.Column="3" Text="Adres iCal / plik" VerticalAlignment="Center" Margin="12,4,4,4" />
+                                                <TextBox Grid.Column="4" Text="{Binding Location}" Width="Auto" ToolTip="{Binding Location}" />
+                                                <TextBlock Grid.Column="5" Text="Waga" VerticalAlignment="Center" Margin="12,4,4,4" />
+                                                <ComboBox Grid.Column="6" Width="50"
                                                           ItemsSource="{Binding DataContext.CalendarImportanceLevels, RelativeSource={RelativeSource AncestorType=Window}}"
                                                           SelectedItem="{Binding Importance}" />
-                                                <Button Content="✕ Usuń" Click="OnRemoveIcsSourceClick" Padding="8,2" Margin="8,4" />
-                                            </StackPanel>
+                                                <Button Grid.Column="7" Content="✕ Usuń" Click="OnRemoveIcsSourceClick" Padding="8,2" Margin="8,4"
+                                                        ToolTip="Usuwa kalendarz z listy; po „Zapisz” jego wydarzenia znikną przy najbliższej synchronizacji" />
+                                            </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
                                 <Button Content="+ Dodaj kalendarz" Click="OnAddIcsSourceClick" HorizontalAlignment="Left" Margin="0,6,0,0" Padding="8,2" />
                                 <TextBlock Style="{StaticResource Hint}"
-                                           Text="Google Calendar: Ustawienia → wybierz kalendarz → „Integracja kalendarza” → „Adres tajny w formacie iCal” (wklej tutaj). Wydarzenia są tylko pobierane do kalendarza aplikacji. W drugą stronę – przycisk „Eksport .ics” w zakładce Kalendarz, a w Google: Ustawienia → Importuj i eksportuj." />
+                                           Text="Google Calendar: Ustawienia → wybierz kalendarz → „Integracja kalendarza” → „Adres tajny w formacie iCal” (wklej tutaj). Wydarzenia są tylko pobierane do kalendarza aplikacji. W drugą stronę – przycisk „Eksport .ics” w zakładce Kalendarz, a w Google: Ustawienia → Importuj i eksportuj. Usunięty albo odznaczony kalendarz – po „Zapisz” jego wydarzenia znikają przy najbliższej synchronizacji." />
                             </StackPanel>
                         </GroupBox>
 
@@ -1332,12 +1345,19 @@
                                         <TextBox Text="{Binding CalendarBandWidth}" Width="45" />
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="Kolor ★★★★" Width="140" VerticalAlignment="Center"
+                                                   ToolTip="Wydarzenia szczególnie ważne (★★★★ – oznaczane w zakładce Kalendarz) na wykresach TPO i świecowych oraz na liście" />
+                                        <controls:ColorPicker Color="{Binding CalendarSpecialColor}" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="wydarzenia szczególnie ważne – oznaczasz je w zakładce Kalendarz" Margin="12,4,4,4" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="Pokazuj od (min przed)" Width="140" />
                                         <TextBox Text="{Binding CalendarMinutesBefore}" Width="45" />
                                         <TextBlock Text="do (min po)" Margin="24,4,4,4" />
                                         <TextBox Text="{Binding CalendarMinutesAfter}" Width="45" />
                                         <TextBlock Text="Waga od" Margin="24,4,4,4" />
-                                        <ComboBox Width="50" ItemsSource="{Binding CalendarImportanceLevels}" SelectedItem="{Binding CalendarChartMinImportance}" />
+                                        <ComboBox Width="50" ItemsSource="{Binding CalendarThresholdLevels}" SelectedItem="{Binding CalendarChartMinImportance}"
+                                                  ToolTip="4 – tylko wydarzenia szczególnie ważne (★★★★)" />
                                     </StackPanel>
                                     <CheckBox Content="Wydarzenia minione – bledszy pas w profilu, w którym wypadły (np. reakcja ceny na CPI w symulacji)"
                                               IsChecked="{Binding CalendarShowPast}" />
@@ -1351,7 +1371,7 @@
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="Sygnalizuj od wagi" Width="140" />
-                                    <ComboBox Width="50" ItemsSource="{Binding CalendarImportanceLevels}" SelectedItem="{Binding CalendarAlarmMinImportance}"
+                                    <ComboBox Width="50" ItemsSource="{Binding CalendarThresholdLevels}" SelectedItem="{Binding CalendarAlarmMinImportance}"
                                               ToolTip="Miganie pasa i dźwięk – dla wydarzeń od tej wagi (★★ = m.in. protokół FOMC, PPI, JOLTS, PKB)" />
                                 </StackPanel>
                                 <CheckBox Content="Miganie pasa wydarzenia na wykresie TPO" IsChecked="{Binding CalendarBlinkEnabled}" Margin="4,8,4,4" />

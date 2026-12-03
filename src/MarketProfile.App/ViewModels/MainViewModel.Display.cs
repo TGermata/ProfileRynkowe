@@ -213,6 +213,21 @@ public sealed partial class MainViewModel
         }
     }
 
+    /// <summary>Wybrana zakładka menu „Wyświetlanie” – zapamiętywana.</summary>
+    public int DisplayPanelTab
+    {
+        get => Math.Clamp(_settings.DisplayPanelTab, 0, 4);
+        set
+        {
+            if (value >= 0 && value != _settings.DisplayPanelTab)
+            {
+                _settings = _settings with { DisplayPanelTab = value };
+                SettingsStore.Save(_settings);
+                OnPropertyChanged();
+            }
+        }
+    }
+
     /// <summary>Tabela „Parametry profili”: tylko profile dzienne – zapamiętywane.</summary>
     public bool ProfileStatsDayOnly
     {
