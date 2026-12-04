@@ -188,6 +188,122 @@
             <Border.LayoutTransform>
                 <ScaleTransform ScaleX="{Binding ControlScale}" ScaleY="{Binding ControlScale}" />
             </Border.LayoutTransform>
+            <DockPanel LastChildFill="False">
+                <!-- Alarm kalendarza: dzwonek z opisem wydarzenia, które teraz sygnalizuje; kliknięcie – wyciszenie,
+                     prawy przycisk – wyłączenie / włączenie alarmów kalendarza. -->
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                    <StackPanel.Resources>
+                        <Geometry x:Key="BellGeometry">M12 22c1.1 0 2-.9 2-2h-4c0 1.1.89 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z</Geometry>
+                        <Geometry x:Key="BellOffGeometry">M20 18.69L7.84 6.14 5.27 3.49 4 4.76l2.8 2.8v.01c-.52.99-.8 2.16-.8 3.42v5l-2 2v1h13.73l2 2L21 19.72l-1-1.03zM12 22c1.11 0 2-.89 2-2h-4c0 1.11.89 2 2 2zm6-7.32V11c0-3.08-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68c-.15.03-.29.08-.42.12-.1.03-.2.07-.3.11h-.01c-.01 0-.01 0-.02.01-.23.09-.46.2-.68.31 0 0-.01 0-.01.01L18 14.68z</Geometry>
+                        <ContextMenu x:Key="AlarmMenu">
+                            <MenuItem Header="Wycisz to wydarzenie" Command="{Binding MuteCalendarAlarmCommand}" />
+                            <MenuItem Header="Alarmy kalendarza włączone" IsCheckable="True" IsChecked="{Binding CalendarAlarmsEnabled}" />
+                        </ContextMenu>
+                    </StackPanel.Resources>
+
+                    <!-- Aktywny alarm: „pigułka” z dzwonkiem, tytułem i odliczaniem. -->
+                    <Button x:Name="AlarmPill" Command="{Binding MuteCalendarAlarmCommand}" Cursor="Hand" Focusable="False"
+                            ToolTip="{Binding CalendarAlarmTooltip}" ContextMenu="{StaticResource AlarmMenu}"
+                            Visibility="{Binding CalendarAlarmVisible, Converter={StaticResource BoolToVisibility}}">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Pill" Height="24" CornerRadius="12" Padding="8,0,11,0"
+                                        Background="#2A2418" BorderBrush="#FFB74D" BorderThickness="1">
+                                    <!-- Wejście: płynne pojawienie się. -->
+                                    <Border.Triggers>
+                                        <EventTrigger RoutedEvent="FrameworkElement.Loaded">
+                                            <BeginStoryboard>
+                                                <Storyboard>
+                                                    <DoubleAnimation Storyboard.TargetProperty="Opacity" From="0" To="1" Duration="0:0:0.2" />
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </EventTrigger>
+                                    </Border.Triggers>
+                                    <Border.Effect>
+                                        <DropShadowEffect Color="#FFB74D" BlurRadius="8" ShadowDepth="0" Opacity="0.25" />
+                                    </Border.Effect>
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Grid Width="16" Height="16" Margin="0,0,7,0">
+                                            <Path x:Name="Bell" Data="{StaticResource BellGeometry}" Fill="#FFB74D" Stretch="Uniform"
+                                                  RenderTransformOrigin="0.5,0.1">
+                                                <Path.RenderTransform>
+                                                    <RotateTransform Angle="0" />
+                                                </Path.RenderTransform>
+                                            </Path>
+                                            <Path x:Name="BellOff" Data="{StaticResource BellOffGeometry}" Fill="#8A93A0" Stretch="Uniform" Visibility="Collapsed" />
+                                            <Ellipse x:Name="Dot" Width="6" Height="6" Fill="#FF5252" Stroke="#2A2418" StrokeThickness="1"
+                                                     HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,-1,-2,0" />
+                                        </Grid>
+                                        <TextBlock x:Name="Title" Text="{Binding CalendarAlarmTitle}" Foreground="#F5F5F5"
+                                                   FontFamily="Segoe UI" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="Sep" Text="·" Foreground="#8A93A0" Margin="6,0" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="Count" Text="{Binding CalendarAlarmCountdown}" Foreground="#FFB74D"
+                                                   FontFamily="Segoe UI" FontSize="12" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <!-- Aktywny (niewyciszony): kołysanie dzwonka seriami i pulsująca poświata. -->
+                                    <DataTrigger Binding="{Binding CalendarAlarmMuted}" Value="False">
+                                        <DataTrigger.EnterActions>
+                                            <BeginStoryboard x:Name="Ringing">
+                                                <Storyboard RepeatBehavior="Forever">
+                                                    <DoubleAnimationUsingKeyFrames Storyboard.TargetName="Bell" Storyboard.TargetProperty="(UIElement.RenderTransform).(RotateTransform.Angle)" Duration="0:0:2.5">
+                                                        <EasingDoubleKeyFrame KeyTime="0:0:0.00" Value="0" />
+                                                        <EasingDoubleKeyFrame KeyTime="0:0:0.12" Value="14"><EasingDoubleKeyFrame.EasingFunction><SineEase EasingMode="EaseOut" /></EasingDoubleKeyFrame.EasingFunction></EasingDoubleKeyFrame>
+                                                        <EasingDoubleKeyFrame KeyTime="0:0:0.30" Value="-12"><EasingDoubleKeyFrame.EasingFunction><SineEase EasingMode="EaseInOut" /></EasingDoubleKeyFrame.EasingFunction></EasingDoubleKeyFrame>
+                                                        <EasingDoubleKeyFrame KeyTime="0:0:0.46" Value="9"><EasingDoubleKeyFrame.EasingFunction><SineEase EasingMode="EaseInOut" /></EasingDoubleKeyFrame.EasingFunction></EasingDoubleKeyFrame>
+                                                        <EasingDoubleKeyFrame KeyTime="0:0:0.60" Value="-6"><EasingDoubleKeyFrame.EasingFunction><SineEase EasingMode="EaseInOut" /></EasingDoubleKeyFrame.EasingFunction></EasingDoubleKeyFrame>
+                                                        <EasingDoubleKeyFrame KeyTime="0:0:0.72" Value="3"><EasingDoubleKeyFrame.EasingFunction><SineEase EasingMode="EaseInOut" /></EasingDoubleKeyFrame.EasingFunction></EasingDoubleKeyFrame>
+                                                        <EasingDoubleKeyFrame KeyTime="0:0:0.84" Value="0"><EasingDoubleKeyFrame.EasingFunction><SineEase EasingMode="EaseIn" /></EasingDoubleKeyFrame.EasingFunction></EasingDoubleKeyFrame>
+                                                        <DiscreteDoubleKeyFrame KeyTime="0:0:2.5" Value="0" />
+                                                    </DoubleAnimationUsingKeyFrames>
+                                                    <DoubleAnimation Storyboard.TargetName="Pill" Storyboard.TargetProperty="(UIElement.Effect).(DropShadowEffect.Opacity)"
+                                                                     From="0.25" To="0.6" Duration="0:0:1.25" AutoReverse="True" />
+                                                </Storyboard>
+                                            </BeginStoryboard>
+                                        </DataTrigger.EnterActions>
+                                        <DataTrigger.ExitActions>
+                                            <StopStoryboard BeginStoryboardName="Ringing" />
+                                        </DataTrigger.ExitActions>
+                                    </DataTrigger>
+                                    <!-- Wyciszony: dzwonek wyłączony, szary, bez poświaty i kropki. -->
+                                    <DataTrigger Binding="{Binding CalendarAlarmMuted}" Value="True">
+                                        <Setter TargetName="Bell" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="BellOff" Property="Visibility" Value="Visible" />
+                                        <Setter TargetName="Dot" Property="Visibility" Value="Collapsed" />
+                                        <Setter TargetName="Pill" Property="BorderBrush" Value="#4A5260" />
+                                        <Setter TargetName="Pill" Property="Background" Value="#22262D" />
+                                        <Setter TargetName="Pill" Property="Effect" Value="{x:Null}" />
+                                        <Setter TargetName="Title" Property="Foreground" Value="#8A93A0" />
+                                        <Setter TargetName="Count" Property="Foreground" Value="#8A93A0" />
+                                    </DataTrigger>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Pill" Property="Background" Value="#3A3020" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+
+                    <!-- Alarmy kalendarza wyłączone: mały szary dzwonek – kliknięcie włącza. -->
+                    <Button Command="{Binding EnableCalendarAlarmsCommand}" Cursor="Hand" Focusable="False"
+                            ToolTip="Alarmy kalendarza wyłączone – kliknij, aby włączyć"
+                            Visibility="{Binding CalendarAlarmsDisabled, Converter={StaticResource BoolToVisibility}}">
+                        <Button.Template>
+                            <ControlTemplate TargetType="Button">
+                                <Border x:Name="Box" Width="24" Height="24" CornerRadius="12" Background="Transparent">
+                                    <Path Data="{StaticResource BellOffGeometry}" Fill="#6B7380" Stretch="Uniform" Width="15" Height="15" />
+                                </Border>
+                                <ControlTemplate.Triggers>
+                                    <Trigger Property="IsMouseOver" Value="True">
+                                        <Setter TargetName="Box" Property="Background" Value="#2C313A" />
+                                    </Trigger>
+                                </ControlTemplate.Triggers>
+                            </ControlTemplate>
+                        </Button.Template>
+                    </Button>
+                </StackPanel>
+
             <StackPanel Orientation="Horizontal">
                 <TextBlock Text="Instrument:" Style="{StaticResource BarText}" Margin="0,0,6,0" />
                 <ComboBox Width="230" MaxDropDownHeight="500"
@@ -244,6 +360,7 @@
                 </StackPanel>
 
             </StackPanel>
+            </DockPanel>
         </Border>
 
         <!-- Pasek symulacji (widoczny tylko w trybie symulacji) – kompaktowy, w jednym wierszu:

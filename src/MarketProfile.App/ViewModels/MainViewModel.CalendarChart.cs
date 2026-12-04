@@ -74,6 +74,7 @@ public sealed partial class MainViewModel
         UpdateLoopSound();
         UpdateEventBands();
         CheckCalendarAlarm();
+        UpdateAlarmIndicator();
     }
 
     /// <summary>
@@ -143,6 +144,7 @@ public sealed partial class MainViewModel
 
         _eventSoundLooping = false;
         UpdateEventBands();
+        UpdateAlarmIndicator();
         Hint(muted.Count == 0 ? "Brak sygnału do wyciszenia" : $"🔕 Wyciszono sygnał: {string.Join(", ", muted.Select(e => ShortTitle(e.Title)))}");
     }
 
@@ -390,6 +392,7 @@ public sealed partial class MainViewModel
             var lead = TimeSpan.FromMinutes(Math.Clamp(minutes, 0, 240));
             due.AddRange(ChartEvents(c.AlarmMinImportance)
                 .Where(e => e.Start - lead > previous && e.Start - lead <= now &&
+                            !_mutedLoopEvents.Contains(LoopKey(e)) && // wyciszone dzwonkiem / z menu wykresu
                             _alarmedEvents.Add($"{e.Id}|{e.Start.ToUnixTimeSeconds()}|{minutes}"))
                 .Select(e => (e, minutes)));
         }
