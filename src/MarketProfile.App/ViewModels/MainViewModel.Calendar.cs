@@ -280,10 +280,8 @@ public sealed partial class MainViewModel
     private async Task SetSpecialAsync(MarketEvent e, bool value)
     {
         var store = GetCalendarStore();
-        // Cała seria (to samo wydarzenie ze źródła – także minione wystąpienia, których nie ma na liście, a są na wykresach).
-        var count = await Task.Run(() => store.SetSpecialSeries(e.Source, e.Title, value));
-        var occurrences = count > 1 ? $" ({count} wystąpień)" : string.Empty;
-        Hint(value ? $"„{e.Title}” – szczególnie ważne ★★★★{occurrences}" : $"„{e.Title}” – zdjęto ★★★★{occurrences}");
+        await Task.Run(() => store.SetSpecial([e.Id], value));
+        Hint(value ? $"„{e.Title}” – szczególnie ważne ★★★★" : $"„{e.Title}” – zdjęto ★★★★");
         await ReloadCalendarAsync();
     }
 
@@ -335,14 +333,7 @@ public sealed partial class MainViewModel
         {
             // Wydarzenie ze źródła: waga 1–3 pochodzi ze źródła – użytkownik może tylko dodać / zdjąć ★★★★.
             var special = EditImportance >= MarketEvent.SpecialImportance;
-            await Task.Run(() =>
-            {
-                store.SetUserFields(source.Event.Id, EditHidden, EditNotes.Trim(), special);
-                if (special != source.Event.IsSpecial)
-                {
-                    store.SetSpecialSeries(source.Event.Source, source.Event.Title, special); // jak pole ★★★★ na liście
-                }
-            });
+            await Task.Run(() => store.SetUserFields(source.Event.Id, EditHidden, EditNotes.Trim(), special));
             Hint(EditHidden ? "Wydarzenie ukryte"
                 : special ? "Zapisano – wydarzenie szczególnie ważne ★★★★"
                 : source.Event.IsSpecial ? "Zdjęto ★★★★ – wraca waga ze źródła" : "Zapisano wydarzenie (wagę 1–3 nadaje źródło)");
@@ -551,7 +542,8 @@ public sealed partial class MainViewModel
         MarketEventCategory? category = _calendarCategoryIndex > 0 ? (MarketEventCategory)(_calendarCategoryIndex - 1) : null;
         var selectedId = _selectedCalendarRow?.Event.Id;
         var rows = _calendarEvents
-            .Where(e => e.Start >= from && e.Start < to)
+            // ★★★★ – zawsze na liście (także minione / spoza zakresu): są na wykresach, więc musi się dać je odznaczyć.
+            .Where(e => (e.Start >= from && e.Start < to) || e.IsSpecial)
             .Where(e => category is null || e.Category == category)
             .Where(e => e.Importance >= _calendarMinImportance)
             .Where(e => _calendarShowHidden || !e.Hidden)

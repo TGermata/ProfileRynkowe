@@ -399,18 +399,6 @@ public sealed class CalendarTests
             // Własny termin z wagą 4 – zapis i odczyt.
             store.Save(new MarketEvent("user:2", MarketEvent.UserSource, "ważny", MarketEventCategory.User, MarketEvent.SpecialImportance, from.AddDays(4)));
             Assert.True(store.Read(from, to).Single(e => e.Id == "user:2").IsSpecial);
-
-            // Cała seria: wszystkie wystąpienia tej samej nazwy z tego samego źródła (także minione); inne źródło i inne
-            // tytuły bez zmian.
-            MarketEvent At(string source, string key, string title, int day) =>
-                new(MarketEvent.MakeId(source, key), source, title, MarketEventCategory.Imported, 2, from.AddDays(day), AllDay: true);
-            store.ReplaceSource("ics:L", [At("ics:L", "x1", "92.31", 5), At("ics:L", "x2", "92.31", 9), At("ics:L", "y", "inne", 9)], from, to);
-            store.ReplaceSource("ics:M", [At("ics:M", "x", "92.31", 9)], from, to);
-            Assert.Equal(2, store.SetSpecialSeries("ics:L", "92.31", true));
-            var special = store.Read(from, to).Where(e => e.IsSpecial && e.Source != MarketEvent.UserSource).Select(e => e.Id).Order();
-            Assert.Equal(["ics:L:x1", "ics:L:x2"], special);
-            Assert.Equal(2, store.SetSpecialSeries("ics:L", "92.31", false));
-            Assert.DoesNotContain(store.Read(from, to), e => e.Source == "ics:L" && e.IsSpecial);
         }
         finally
         {
