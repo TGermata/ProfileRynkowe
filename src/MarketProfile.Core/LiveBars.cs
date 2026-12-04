@@ -126,25 +126,35 @@ public sealed class LiveIntervalBarBuilder(Instrument instrument, BarInterval in
             return stored;
         }
 
-        var result = new SortedDictionary<DateTimeOffset, Bar>();
-        foreach (var bar in stored)
-        {
-            result[bar.Time] = bar;
-        }
-
+        // Świece na żywo dotyczą końca serii (bieżąca sesja) – szukamy ich miejsca od końca, bez przebudowy całej serii
+        // (wołane przy każdym ticku indeksu).
+        var result = new List<Bar>(stored.Count + live.Length);
+        result.AddRange(stored);
         foreach (var bar in live)
         {
-            result[bar.Time] = result.TryGetValue(bar.Time, out var saved)
-                ? saved with
+            var i = result.Count - 1;
+            while (i >= 0 && result[i].Time > bar.Time)
+            {
+                i--;
+            }
+
+            if (i >= 0 && result[i].Time == bar.Time)
+            {
+                var saved = result[i];
+                result[i] = saved with
                 {
                     High = Math.Max(saved.High, bar.High),
                     Low = Math.Min(saved.Low, bar.Low),
                     Close = bar.Close,
                     Volume = Math.Max(saved.Volume, bar.Volume),
-                }
-                : bar;
+                };
+            }
+            else
+            {
+                result.Insert(i + 1, bar);
+            }
         }
 
-        return [.. result.Values];
+        return result;
     }
 }

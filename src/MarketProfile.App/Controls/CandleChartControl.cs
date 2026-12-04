@@ -303,7 +303,8 @@ public sealed class CandleChartControl : FrameworkElement
         {
             var empty = CreateText(EmptyText ?? string.Empty, 14, DimTextBrush, UiTypeface);
             dc.DrawText(empty, new Point((width - empty.Width) / 2, (height - empty.Height) / 2));
-            PublishViewport(null);
+            _hoverFrame = null;
+            UpdateHoverLayer();
             return;
         }
 
@@ -464,33 +465,65 @@ public sealed class CandleChartControl : FrameworkElement
             DrawAxisLabel(dc, plotRight, lastY, FormatPrice(lastBar.Close), lastBrush);
         }
 
-        // Krzyż kursora i opis świecy.
+        // Krzyż kursora i opis świecy – na osobnej warstwie: ruch myszy nie przerysowuje świec.
+        _hoverFrame = new HoverFrame(bars, style, averages, markersByBar, first, last, plotTop, plotBottom, priceBottom, plotRight);
+        UpdateHoverLayer();
+    }
+
+    /// <summary>Stan ostatniego przerysowania potrzebny warstwie kursora (świece, średnie, obszary wykresu).</summary>
+    private sealed record HoverFrame(
+        IReadOnlyList<Bar> Bars, CandleChartAppearance Style, IReadOnlyList<(MovingAverageLine Line, decimal?[] Values)> Averages,
+        IReadOnlyDictionary<int, List<CandleEventMarker>> MarkersByBar, int First, int Last,
+        double PlotTop, double PlotBottom, double PriceBottom, double PlotRight);
+
+    private HoverFrame? _hoverFrame;
+    private readonly DrawingVisual _hoverLayer = new();
+
+    protected override int VisualChildrenCount => 1;
+
+    protected override Visual GetVisualChild(int index) =>
+        index == 0 ? _hoverLayer : throw new ArgumentOutOfRangeException(nameof(index));
+
+    /// <summary>
+    /// Warstwa nad wykresem: krzyż kursora, cena i data pod kursorem oraz opis świecy u góry (pod kursorem albo ostatniej).
+    /// Przerysowywana przy ruchu myszy i po każdym przerysowaniu wykresu.
+    /// </summary>
+    private void UpdateHoverLayer()
+    {
+        using var dc = _hoverLayer.RenderOpen();
+        if (_hoverFrame is not { } f)
+        {
+            PublishViewport(null);
+            return;
+        }
+
+        var bars = f.Bars;
         var hovered = bars.Count - 1;
         int? hover = null;
-        if (_mouse is { } m && m.X < plotRight && m.Y >= plotTop && m.Y < plotBottom && _drag == DragMode.None)
+        if (_mouse is { } m && m.X < f.PlotRight && m.Y >= f.PlotTop && m.Y < f.PlotBottom && _drag == DragMode.None)
         {
             hovered = Math.Clamp((int)Math.Round(IndexAt(m.X)), 0, bars.Count - 1);
             hover = hovered;
             var cx = Math.Round(XOf(hovered)) + 0.5;
-            dc.DrawLine(CrosshairPen, new Point(cx, plotTop), new Point(cx, plotBottom));
-            dc.DrawLine(CrosshairPen, new Point(0, Math.Round(m.Y) + 0.5), new Point(plotRight, Math.Round(m.Y) + 0.5));
-            if (m.Y <= priceBottom)
+            dc.DrawLine(CrosshairPen, new Point(cx, f.PlotTop), new Point(cx, f.PlotBottom));
+            dc.DrawLine(CrosshairPen, new Point(0, Math.Round(m.Y) + 0.5), new Point(f.PlotRight, Math.Round(m.Y) + 0.5));
+            if (m.Y <= f.PriceBottom)
             {
-                DrawAxisLabel(dc, plotRight, m.Y, FormatPrice((decimal)PriceAt(m.Y)), CrosshairLabelBrush, TextBrush);
+                DrawAxisLabel(dc, f.PlotRight, m.Y, FormatPrice((decimal)PriceAt(m.Y)), CrosshairLabelBrush, TextBrush);
             }
 
             if (ShowDateAxis)
             {
                 var dateText = CreateText(FormatDate(bars[hovered].Time, Interval), 11, Brushes.Black, UiTypeface);
-                var dx = Math.Clamp(cx - dateText.Width / 2 - 4, 0, Math.Max(0, plotRight - dateText.Width - 8));
-                dc.DrawRectangle(TextBrush, null, new Rect(dx, plotBottom + 2, dateText.Width + 8, DateAxisHeight - 4));
-                dc.DrawText(dateText, new Point(dx + 4, plotBottom + (DateAxisHeight - dateText.Height) / 2));
+                var dx = Math.Clamp(cx - dateText.Width / 2 - 4, 0, Math.Max(0, f.PlotRight - dateText.Width - 8));
+                dc.DrawRectangle(TextBrush, null, new Rect(dx, f.PlotBottom + 2, dateText.Width + 8, DateAxisHeight - 4));
+                dc.DrawText(dateText, new Point(dx + 4, f.PlotBottom + (DateAxisHeight - dateText.Height) / 2));
             }
         }
 
-        DrawInfo(dc, bars, hovered, style, averages, plotRight,
-            hover is { } hoverIndex && markersByBar.TryGetValue(hoverIndex, out var hoveredEvents) ? hoveredEvents : null);
-        PublishViewport(new CandleViewport(bars, Interval, _slot, _endIndex, first, last, hover, DisplayTimeZone));
+        DrawInfo(dc, bars, hovered, f.Style, f.Averages, f.PlotRight,
+            hover is { } hoverIndex && f.MarkersByBar.TryGetValue(hoverIndex, out var hoveredEvents) ? hoveredEvents : null);
+        PublishViewport(new CandleViewport(bars, Interval, _slot, _endIndex, f.First, f.Last, hover, DisplayTimeZone));
     }
 
     private static readonly Pen MarginPen = Frozen(new Pen(new SolidColorBrush(Color.FromRgb(0x3A, 0x40, 0x4A)), 1) { DashStyle = DashStyles.Dot });
@@ -885,7 +918,9 @@ public sealed class CandleChartControl : FrameworkElement
     {
         var position = e.GetPosition(this);
         _mouse = position;
-        _marginHover = _drag == DragMode.None && OverMarginGrip(position);
+        var marginHover = _drag == DragMode.None && OverMarginGrip(position);
+        var marginHoverChanged = marginHover != _marginHover;
+        _marginHover = marginHover;
         Cursor = _drag == DragMode.Margin || _marginHover ? Cursors.SizeWE
             : _drag == DragMode.Axis || (_drag == DragMode.None && OverPriceAxis(position)) ? Cursors.SizeNS
             : null;
@@ -915,6 +950,11 @@ public sealed class CandleChartControl : FrameworkElement
                 _top = _dragTop + shift;
                 _bottom = _dragBottom + shift;
             }
+        }
+        else if (_drag == DragMode.None && !marginHoverChanged)
+        {
+            UpdateHoverLayer(); // sam ruch kursora – tylko krzyż i opis świecy
+            return;
         }
         else if (_drag == DragMode.Axis)
         {
@@ -962,8 +1002,14 @@ public sealed class CandleChartControl : FrameworkElement
     protected override void OnMouseLeave(MouseEventArgs e)
     {
         _mouse = null;
-        _marginHover = false;
-        InvalidateVisual();
+        if (_marginHover)
+        {
+            _marginHover = false;
+            InvalidateVisual(); // znacznik końca wykresu wraca do zwykłego wyglądu
+            return;
+        }
+
+        UpdateHoverLayer();
     }
 
     /// <summary>

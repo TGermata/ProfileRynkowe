@@ -132,6 +132,12 @@ public sealed class MarketBreathTests : IDisposable
         Assert.Equal(stored[0], bars[0]);
         Assert.Equal(new Bar(Ny(10, 0), 6010m, 6020m, 6008m, 6018m, 0), bars[1]);
         Assert.Equal(new Bar(Ny(10, 30), 6025m, 6025m, 6025m, 6025m, 0), bars[2]);
+
+        // Świeca na żywo w luce między zapisanymi – wstawiona na swoim miejscu, kolejność zachowana.
+        IReadOnlyList<Bar> gap = [new Bar(Ny(9, 30), 6000m, 6015m, 5995m, 6010m, 0), new Bar(Ny(11, 0), 6030m, 6031m, 6029m, 6030m, 0)];
+        var withGap = live.Merge(gap);
+        Assert.Equal([Ny(9, 30), Ny(10, 0), Ny(10, 30), Ny(11, 0)], withGap.Select(b => b.Time));
+        Assert.Same(stored, new LiveIntervalBarBuilder(Spx, BarInterval.Minutes30).Merge(stored)); // bez świec na żywo – bez kopii
     }
 
     // ----- Zapis świec 30 min -----
