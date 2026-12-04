@@ -107,6 +107,12 @@ public partial class PriceLineWindow : Window
                 return;
             }
 
+            if (!int.TryParse(LoopSecondsBox.Text.Trim(), out var loopSeconds) || loopSeconds < 1 || loopSeconds > 60)
+            {
+                ErrorText.Text = "Dźwięk w pętli: podaj odstęp 1–60 s";
+                return;
+            }
+
             alert = original with
             {
                 Repeat = SoundEveryBox.IsChecked == true ? AlertRepeat.EveryCross : AlertRepeat.Once,
@@ -115,6 +121,8 @@ public partial class PriceLineWindow : Window
                     : AlertDirection.Both,
                 RearmTicks = rearmTicks,
                 Sound = SelectedSound(),
+                LoopSound = LoopSoundBox.IsChecked == true,
+                LoopIntervalSeconds = loopSeconds,
                 IsEnabled = AlertEnabledBox.IsChecked == true,
                 IsTriggered = false, // po zapisie poziom jest uzbrojony od nowa
             };
@@ -157,6 +165,8 @@ public partial class PriceLineWindow : Window
         DirectionUpBox.IsChecked = alert.Direction == AlertDirection.Up;
         DirectionDownBox.IsChecked = alert.Direction == AlertDirection.Down;
         AlertEnabledBox.IsChecked = alert.IsEnabled;
+        LoopSoundBox.IsChecked = alert.LoopSound;
+        LoopSecondsBox.Text = alert.LoopIntervalSeconds.ToString(CultureInfo.InvariantCulture);
 
         FillSounds(alert.Sound);
 

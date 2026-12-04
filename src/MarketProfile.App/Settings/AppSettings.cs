@@ -855,6 +855,9 @@ public sealed record PriceAlertsSettings
 
     /// <summary>Czy alarmy działają także w symulacji (odtwarzaniu historii).</summary>
     public bool InSimulation { get; init; } = true;
+
+    /// <summary>Po ilu minutach dźwięk w pętli (poziom z opcją pętli) kończy się sam, jeśli nie kliknięto dzwonka.</summary>
+    public int LoopMinutes { get; init; } = 5;
 }
 
 /// <summary>Opisy analizy na profilach dziennych – włączane osobno w menu „Wyświetlanie”.</summary>

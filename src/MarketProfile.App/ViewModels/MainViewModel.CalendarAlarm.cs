@@ -80,7 +80,11 @@ public sealed partial class MainViewModel
     /// <summary>Kliknięcie dzwonka – przełącznik: wycisza alarm aktywnych wydarzeń, ponowne kliknięcie przywraca dźwięk.</summary>
     public ICommand MuteCalendarAlarmCommand => _muteCalendarAlarm ??= new AsyncRelayCommand(() =>
     {
-        if (CalendarAlarmMuted)
+        if (PriceLoopActive)
+        {
+            StopPriceAlertLoops(); // alarm poziomu w pętli – kliknięcie go kończy
+        }
+        else if (CalendarAlarmMuted)
         {
             UnmuteEventSound();
         }
@@ -109,6 +113,12 @@ public sealed partial class MainViewModel
     /// <summary>Co sekundę (zegar kalendarza) i po wyciszeniu: stan dzwonka w rogu okna.</summary>
     private void UpdateAlarmIndicator()
     {
+        if (PriceLoopActive)
+        {
+            ShowPriceLoopIndicator();
+            return;
+        }
+
         var now = CalendarNow;
         var active = SignalMuted
             ? []
@@ -130,5 +140,24 @@ public sealed partial class MainViewModel
                 $"{e.Title} – {TimeZoneInfo.ConvertTime(e.Start, UsMarketCalendar.Eastern).ToString("HH:mm", CultureInfo.InvariantCulture)} ET ({Countdown(e.Start - now)})")) +
             (CalendarAlarmMuted ? "\n\nAlarm wyciszony – kliknij, aby przywrócić dźwięk. Prawy przycisk – wyłączenie alarmów kalendarza."
                 : "\n\nKliknij, aby wyciszyć alarm. Prawy przycisk – wyłączenie alarmów kalendarza.");
+    }
+
+    /// <summary>Dzwonek dla alarmu poziomu grającego w pętli: opis poziomu i czas do samoczynnego końca.</summary>
+    private void ShowPriceLoopIndicator()
+    {
+        var loops = _priceLoops.Values.OrderByDescending(l => l.StartedUtc).ToList();
+        var first = loops[0];
+        var left = first.StartedUtc + PriceLoopLimit - DateTime.UtcNow;
+        if (left < TimeSpan.Zero)
+        {
+            left = TimeSpan.Zero;
+        }
+
+        CalendarAlarmVisible = true;
+        CalendarAlarmMuted = false;
+        CalendarAlarmTitle = first.Title + (loops.Count > 1 ? $"  +{loops.Count - 1}" : string.Empty);
+        CalendarAlarmCountdown = $"stop za {(int)left.TotalMinutes}:{left.Seconds:00}";
+        CalendarAlarmTooltip = "Alarm poziomu – dźwięk w pętli:\n" + string.Join("\n", loops.Select(l => l.Title)) +
+                               "\n\nKliknij, aby zatrzymać alarm poziomu.";
     }
 }

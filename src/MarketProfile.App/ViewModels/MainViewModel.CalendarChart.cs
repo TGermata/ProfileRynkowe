@@ -72,6 +72,7 @@ public sealed partial class MainViewModel
     private void OnCalendarChartTimer()
     {
         UpdateLoopSound();
+        UpdatePriceAlertLoops();
         UpdateEventBands();
         CheckCalendarAlarm();
         UpdateAlarmIndicator();

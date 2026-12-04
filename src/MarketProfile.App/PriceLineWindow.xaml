@@ -77,6 +77,7 @@
                     <RowDefinition />
                     <RowDefinition />
                     <RowDefinition />
+                    <RowDefinition />
                 </Grid.RowDefinitions>
 
                 <TextBlock Grid.Row="0" Text="Dźwięk" VerticalAlignment="Top" Margin="4,7,4,4" />
@@ -110,8 +111,16 @@
                     <Button Content="▶" Margin="6,0,0,0" Padding="8,0" Click="OnPlaySoundClick" ToolTip="Odtwórz" />
                 </StackPanel>
 
-                <CheckBox Grid.Row="3" Grid.ColumnSpan="2" x:Name="AlertEnabledBox" Content="Alarm włączony" Margin="4" />
-                <TextBlock Grid.Row="4" Grid.ColumnSpan="2" x:Name="AlertStateText" Foreground="Gray" FontSize="11"
+                <StackPanel Grid.Row="3" Grid.ColumnSpan="2" Orientation="Horizontal" Margin="4"
+                            ToolTip="Dźwięk powtarza się, aż klikniesz dzwonek w prawym górnym rogu okna albo minie czas z Ustawień (Profile → Linie i znaczniki)">
+                    <CheckBox x:Name="LoopSoundBox" Content="Po zadziałaniu odtwarzaj dźwięk w pętli co" VerticalAlignment="Center" />
+                    <TextBox x:Name="LoopSecondsBox" Width="40" Margin="4,0"
+                             IsEnabled="{Binding IsChecked, ElementName=LoopSoundBox}" />
+                    <TextBlock Text="s (do kliknięcia dzwonka)" Margin="0" />
+                </StackPanel>
+
+                <CheckBox Grid.Row="4" Grid.ColumnSpan="2" x:Name="AlertEnabledBox" Content="Alarm włączony" Margin="4" />
+                <TextBlock Grid.Row="5" Grid.ColumnSpan="2" x:Name="AlertStateText" Foreground="Gray" FontSize="11"
                            TextWrapping="Wrap" MaxWidth="320" HorizontalAlignment="Left" />
             </Grid>
         </GroupBox>

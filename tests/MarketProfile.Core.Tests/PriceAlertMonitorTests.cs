@@ -140,4 +140,21 @@ public class PriceAlertMonitorTests
         Assert.Null(old.Alert);
         Assert.False(old.IsAlert);
     }
+
+    [Fact]
+    public void LoopSound_ZapisanyIStaryAlarmBezPetli()
+    {
+        var options = new JsonSerializerOptions { Converters = { new JsonStringEnumConverter() } };
+        var line = Alert(6012.25m, AlertRepeat.Once, AlertDirection.Both);
+        line = line with { Alert = line.Alert! with { LoopSound = true, LoopIntervalSeconds = 7 } };
+
+        var copy = JsonSerializer.Deserialize<PriceLine>(JsonSerializer.Serialize(line, options), options)!;
+        Assert.True(copy.Alert!.LoopSound);
+        Assert.Equal(7, copy.Alert.LoopIntervalSeconds);
+
+        // Alarm z wersji bez pętli – dźwięk raz, odstęp domyślny.
+        var old = JsonSerializer.Deserialize<PriceLine>("""{"Price":5000,"Alert":{"Repeat":"Once","Sound":"Beep"}}""", options)!;
+        Assert.False(old.Alert!.LoopSound);
+        Assert.Equal(3, old.Alert.LoopIntervalSeconds);
+    }
 }

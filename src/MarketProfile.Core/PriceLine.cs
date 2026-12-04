@@ -105,6 +105,12 @@ public sealed record PriceAlert
     /// <summary>Dźwięk: nazwa dźwięku systemowego (<see cref="SystemSounds"/>) albo ścieżka pliku .wav/.mp3.</summary>
     public string Sound { get; init; } = "Exclamation";
 
+    /// <summary>Po zadziałaniu dźwięk gra w pętli – do kliknięcia dzwonka w rogu okna albo do limitu czasu z ustawień.</summary>
+    public bool LoopSound { get; init; }
+
+    /// <summary>Co ile sekund powtarzać dźwięk w pętli.</summary>
+    public int LoopIntervalSeconds { get; init; } = 3;
+
     /// <summary>Czy alarm jest włączony.</summary>
     public bool IsEnabled { get; init; } = true;
 

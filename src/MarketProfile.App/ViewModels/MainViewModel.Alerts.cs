@@ -91,6 +91,7 @@ public sealed partial class MainViewModel
             // Bez danych zegar odświeżania stoi i nie wygasiłby migania – linia migałaby bez końca.
             _alertFlashUntil.Clear();
             UpdateAlertFlashing();
+            _priceLoops.Clear();
         }
 
         _alertsLive = live;
@@ -169,6 +170,19 @@ public sealed partial class MainViewModel
             }
         }
 
+        var loopStart = DateTime.UtcNow;
+        foreach (var hit in hits.Where(h => h.Line.Alert!.LoopSound))
+        {
+            _priceLoops[hit.Line.Id] = new PriceLoop(
+                DescribeLoop(hit), hit.Line.Alert!.Sound, TimeSpan.FromSeconds(Math.Clamp(hit.Line.Alert.LoopIntervalSeconds, 1, 60)),
+                loopStart, loopStart.AddSeconds(Math.Clamp(hit.Line.Alert.LoopIntervalSeconds, 1, 60)));
+        }
+
+        if (_priceLoops.Count > 0)
+        {
+            UpdateAlarmIndicator();
+        }
+
         Hint(message);
     }
 
@@ -177,6 +191,76 @@ public sealed partial class MainViewModel
         var price = PriceFormat.Format(hit.Line.Price, _settings.Instrument.TickSize);
         var label = string.IsNullOrWhiteSpace(hit.Line.Label) ? string.Empty : $" ({hit.Line.Label})";
         return $"🔔 {_settings.InstrumentSymbol} {(hit.Upward ? "▲ przebił w górę" : "▼ przebił w dół")} {price}{label}";
+    }
+
+    // --- Dźwięk w pętli (opcja poziomu) ---
+
+    /// <summary>Trwająca pętla dźwięku poziomu: opis do dzwonka, dźwięk, odstęp, start i następne odtworzenie.</summary>
+    private sealed record PriceLoop(string Title, string Sound, TimeSpan Interval, DateTime StartedUtc, DateTime NextUtc);
+
+    private readonly Dictionary<Guid, PriceLoop> _priceLoops = [];
+
+    /// <summary>Czy gra pętla alarmu poziomu (dzwonek w rogu ją pokazuje i zatrzymuje).</summary>
+    private bool PriceLoopActive => _priceLoops.Count > 0;
+
+    private string DescribeLoop(PriceAlertHit hit)
+    {
+        var price = PriceFormat.Format(hit.Line.Price, _settings.Instrument.TickSize);
+        var label = string.IsNullOrWhiteSpace(hit.Line.Label) ? string.Empty : $" ({hit.Line.Label})";
+        return $"{_settings.InstrumentSymbol} {(hit.Upward ? "▲" : "▼")} {price}{label}";
+    }
+
+    private TimeSpan PriceLoopLimit => TimeSpan.FromMinutes(Math.Clamp(_settings.PriceAlerts.LoopMinutes, 1, 120));
+
+    /// <summary>
+    /// Co sekundę (zegar kalendarza – chodzi także bez danych): gra dźwięk trwających pętli co ich odstęp, kończy pętle po
+    /// limicie z ustawień, pętle usuniętych / wyłączonych poziomów i wszystkie przy wyłączonych alarmach.
+    /// W symulacji dźwięk gra tylko podczas odtwarzania.
+    /// </summary>
+    private void UpdatePriceAlertLoops()
+    {
+        if (_priceLoops.Count == 0)
+        {
+            return;
+        }
+
+        var now = DateTime.UtcNow;
+        var armed = Lines.Where(l => l.Alert is { IsEnabled: true, LoopSound: true }).Select(l => l.Id).ToHashSet();
+        foreach (var (id, loop) in _priceLoops.ToList())
+        {
+            if (!_settings.PriceAlerts.Enabled || !armed.Contains(id) || now - loop.StartedUtc >= PriceLoopLimit)
+            {
+                _priceLoops.Remove(id);
+            }
+        }
+
+        if (_priceLoops.Count > 0 && (!IsSimulationMode || IsSimPlaying))
+        {
+            // Kilka pętli naraz – jeden dźwięk na raz (najbliższy termin), pozostałe przesunięte.
+            var due = _priceLoops.Where(p => now >= p.Value.NextUtc).ToList();
+            if (due.Count > 0)
+            {
+                AlertSoundPlayer.Play(due[0].Value.Sound);
+                foreach (var (id, loop) in due)
+                {
+                    _priceLoops[id] = loop with { NextUtc = now + loop.Interval };
+                }
+            }
+        }
+    }
+
+    /// <summary>Kliknięcie dzwonka: zatrzymuje wszystkie pętle alarmów poziomów.</summary>
+    private void StopPriceAlertLoops()
+    {
+        if (_priceLoops.Count == 0)
+        {
+            return;
+        }
+
+        var titles = string.Join(", ", _priceLoops.Values.Select(l => l.Title));
+        _priceLoops.Clear();
+        UpdateAlarmIndicator();
+        Hint($"🔕 Zatrzymano alarm: {titles}");
     }
 
     /// <summary>Usuwa wygasłe miganie i przekazuje aktualną listę do wykresu.</summary>

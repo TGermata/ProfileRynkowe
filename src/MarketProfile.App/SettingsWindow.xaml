@@ -606,6 +606,17 @@
                                                    Text="Strzałki są skierowane w stronę profilu: początek wskazuje pierwszą cenę profilu, koniec – ostatnią (w bieżącym profilu przesuwa się z ceną)." />
                                     </StackPanel>
                                 </GroupBox>
+                                <GroupBox Header="Poziomy alarmowe">
+                                    <StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="Dźwięk w pętli (opcja poziomu) kończy się sam po" />
+                                            <TextBox Text="{Binding PriceAlertLoopMinutes}" Width="45" />
+                                            <TextBlock Text="min" />
+                                        </StackPanel>
+                                        <TextBlock Style="{StaticResource Hint}"
+                                                   Text="Wcześniej zatrzymasz go kliknięciem dzwonka w prawym górnym rogu okna. Pętlę włącza się w oknie poziomu alarmowego." />
+                                    </StackPanel>
+                                </GroupBox>
                             </StackPanel>
                         </ScrollViewer>
                     </TabItem>

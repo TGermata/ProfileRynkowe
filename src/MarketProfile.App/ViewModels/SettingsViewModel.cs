@@ -58,6 +58,7 @@ public sealed class SettingsViewModel : ObservableObject
         TempoGaugePosition = settings.TempoGaugePosition;
         TempoInStatusBar = settings.TempoInStatusBar;
         TestDataDays = ToText(settings.TestDataDays);
+        PriceAlertLoopMinutes = ToText(settings.PriceAlerts.LoopMinutes);
         BackgroundHistoryDays = ToText(settings.BackgroundHistoryDays);
         BackgroundTickDays = ToText(settings.BackgroundTickDays);
         TickRetentionDays = ToText(settings.TickRetentionDays);
@@ -390,6 +391,10 @@ public sealed class SettingsViewModel : ObservableObject
     public string CalendarBlinkMinutes { get; set; } = string.Empty;
     public string CalendarBlinkMs { get; set; } = string.Empty;
     public bool CalendarLoopSound { get; set; }
+
+    /// <summary>Poziomy alarmowe: po ilu minutach dźwięk w pętli kończy się sam.</summary>
+    public string PriceAlertLoopMinutes { get; set; } = string.Empty;
+
     public string CalendarLoopSeconds { get; set; } = string.Empty;
     public int CalendarAlarmMinImportance { get; set; }
     public string CalendarAlarmSound { get; set; } = string.Empty;
@@ -2072,6 +2077,12 @@ public sealed class SettingsViewModel : ObservableObject
             return Fail("Sektory: data wag w formacie RRRR-MM-DD (np. 2026-10-31).");
         }
 
+        if (!int.TryParse(PriceAlertLoopMinutes?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var alertLoopMinutes) ||
+            alertLoopMinutes is < 1 or > 120)
+        {
+            return Fail("Poziomy alarmowe: czas dźwięku w pętli podaj w minutach od 1 do 120.");
+        }
+
         // Wybrany instrument zostaje, chyba że został usunięty – wtedy pierwszy z listy.
         var selectedSymbol = instruments.Any(i => i.Symbol == _original.InstrumentSymbol)
             ? _original.InstrumentSymbol
@@ -2190,6 +2201,7 @@ public sealed class SettingsViewModel : ObservableObject
             TpoAverages = tpoAverages,
             PeriodLevels = periodLevels,
             Calendar = calendar,
+            PriceAlerts = _original.PriceAlerts with { LoopMinutes = alertLoopMinutes },
             BroadMarketSymbol = broadInstrument.Symbol,
             ShowSectorStrip = ShowSectorStrip,
             SectorWeights = sectorWeights,
