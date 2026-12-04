@@ -162,6 +162,21 @@ public sealed class CalendarStore
     }
 
     /// <summary>
+    /// Oznacza jako szczególnie ważne (★★★★) albo zdejmuje oznaczenie z całej serii: wszystkich wystąpień wydarzenia
+    /// o tej samej nazwie z tego samego źródła (minionych i przyszłych). Zwraca liczbę zmienionych.
+    /// </summary>
+    public int SetSpecialSeries(string source, string title, bool special)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "UPDATE calendar_events SET special = $sp WHERE source = $src AND title = $t";
+        command.Parameters.AddWithValue("$sp", special ? 1 : 0);
+        command.Parameters.AddWithValue("$src", source);
+        command.Parameters.AddWithValue("$t", title);
+        return command.ExecuteNonQuery();
+    }
+
+    /// <summary>
     /// Ustawia „na wykresie” wydarzeń (null – wg wagi z ustawień). Wybór przeżywa synchronizacje. Zwraca liczbę zmienionych.
     /// </summary>
     public int SetOnChart(IReadOnlyCollection<string> ids, bool? onChart)

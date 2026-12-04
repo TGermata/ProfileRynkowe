@@ -280,8 +280,10 @@ public sealed partial class MainViewModel
     private async Task SetSpecialAsync(MarketEvent e, bool value)
     {
         var store = GetCalendarStore();
-        await Task.Run(() => store.SetSpecial([e.Id], value));
-        Hint(value ? $"„{e.Title}” – szczególnie ważne ★★★★" : $"„{e.Title}” – zdjęto ★★★★");
+        // Cała seria (to samo wydarzenie ze źródła – także minione wystąpienia, których nie ma na liście, a są na wykresach).
+        var count = await Task.Run(() => store.SetSpecialSeries(e.Source, e.Title, value));
+        var occurrences = count > 1 ? $" ({count} wystąpień)" : string.Empty;
+        Hint(value ? $"„{e.Title}” – szczególnie ważne ★★★★{occurrences}" : $"„{e.Title}” – zdjęto ★★★★{occurrences}");
         await ReloadCalendarAsync();
     }
 
@@ -333,7 +335,14 @@ public sealed partial class MainViewModel
         {
             // Wydarzenie ze źródła: waga 1–3 pochodzi ze źródła – użytkownik może tylko dodać / zdjąć ★★★★.
             var special = EditImportance >= MarketEvent.SpecialImportance;
-            await Task.Run(() => store.SetUserFields(source.Event.Id, EditHidden, EditNotes.Trim(), special));
+            await Task.Run(() =>
+            {
+                store.SetUserFields(source.Event.Id, EditHidden, EditNotes.Trim(), special);
+                if (special != source.Event.IsSpecial)
+                {
+                    store.SetSpecialSeries(source.Event.Source, source.Event.Title, special); // jak pole ★★★★ na liście
+                }
+            });
             Hint(EditHidden ? "Wydarzenie ukryte"
                 : special ? "Zapisano – wydarzenie szczególnie ważne ★★★★"
                 : source.Event.IsSpecial ? "Zdjęto ★★★★ – wraca waga ze źródła" : "Zapisano wydarzenie (wagę 1–3 nadaje źródło)");
