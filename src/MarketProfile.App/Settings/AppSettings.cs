@@ -83,6 +83,15 @@ public sealed record AppSettings
     /// <summary>Instrument, którego dotyczy <see cref="SimResumeAt"/>.</summary>
     public string SimResumeSymbol { get; init; } = string.Empty;
 
+    /// <summary>
+    /// Czy <see cref="SimResumeAt"/> to wczytana symulacja (true – powrót wczytuje ją od tego momentu, w pauzie),
+    /// czy tylko podgląd na wybraną chwilę (false – powrót pokazuje podgląd).
+    /// </summary>
+    public bool SimResumeLoaded { get; init; } = true;
+
+    /// <summary>Program zamknięto w trybie symulacji – przy następnym uruchomieniu startuje w symulacji od <see cref="SimResumeAt"/>.</summary>
+    public bool StartInSimulation { get; init; }
+
     /// <summary>Moment z <see cref="SimResumeAt"/>, jeśli jest zapisany poprawnie.</summary>
     public DateTimeOffset? ParseSimResumeAt() =>
         DateTimeOffset.TryParseExact(SimResumeAt, "o", CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) ? at : null;

@@ -70,6 +70,11 @@ public partial class MainWindow : Window
             {
                 await _viewModel.StartAsync();
             }
+            else if (_viewModel.Settings.StartInSimulation)
+            {
+                // Program zamknięto w symulacji – wraca do niej od zapamiętanego czasu (w pauzie).
+                _viewModel.IsSimulationMode = true;
+            }
             else
             {
                 await _viewModel.AutoStartBrokerAsync();
@@ -344,6 +349,15 @@ public partial class MainWindow : Window
 
         // Układ okien na następne uruchomienie; okna zakładek zamykają się razem z aplikacją.
         SaveWindowLayout();
+        try
+        {
+            _viewModel.SaveSessionOnExit(); // tryb pracy i czas symulacji – start od tego miejsca
+        }
+        catch (Exception)
+        {
+            // Zapis ustawień nie może zablokować zamknięcia aplikacji.
+        }
+
         foreach (var window in _detachedWindows.ToList())
         {
             window.CloseWithApplication();

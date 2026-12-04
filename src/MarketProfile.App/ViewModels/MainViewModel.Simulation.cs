@@ -174,15 +174,28 @@ public sealed partial class MainViewModel
 
         _simResume = point;
         SaveSimSettings();
-        if (point.Loaded)
+        _settings = _settings with
         {
-            _settings = _settings with
-            {
-                SimResumeAt = point.At.ToString("o", CultureInfo.InvariantCulture),
-                SimResumeSymbol = symbol,
-            };
-            MarketProfile.App.Settings.SettingsStore.Save(_settings);
+            SimResumeAt = point.At.ToString("o", CultureInfo.InvariantCulture),
+            SimResumeSymbol = symbol,
+            SimResumeLoaded = point.Loaded,
+        };
+        MarketProfile.App.Settings.SettingsStore.Save(_settings);
+    }
+
+    /// <summary>
+    /// Zamykanie programu: w symulacji zapamiętuje jej czas (jak przy przejściu do „Na żywo”) i tryb pracy – następne
+    /// uruchomienie startuje w tym samym trybie (symulacja – od zapamiętanego czasu, w pauzie).
+    /// </summary>
+    public void SaveSessionOnExit()
+    {
+        if (IsSimulationMode)
+        {
+            RememberSimPoint();
         }
+
+        _settings = _settings with { StartInSimulation = IsSimulationMode };
+        MarketProfile.App.Settings.SettingsStore.Save(_settings);
     }
 
     /// <summary>
@@ -195,7 +208,7 @@ public sealed partial class MainViewModel
         var point = _simResume;
         if (point is null && _settings.SimResumeSymbol == symbol && _settings.ParseSimResumeAt() is { } saved)
         {
-            point = new SimResumePoint(symbol, saved, Loaded: true, Origin: null); // po ponownym uruchomieniu aplikacji
+            point = new SimResumePoint(symbol, saved, _settings.SimResumeLoaded, Origin: null); // po ponownym uruchomieniu aplikacji
         }
 
         if (point is null || point.Symbol != symbol ||
