@@ -14,6 +14,10 @@ public sealed class ProfileBuilder
     private readonly Dictionary<(string Session, DateTime Start), SessionProfile> _byKey = new();
     private readonly List<SessionProfile> _profiles = [];
 
+    // Niezmienna lista profili do odczytu – podmieniana tylko, gdy powstaje nowy profil (rzadko), dzięki czemu
+    // odczyt Profiles (wiele razy na sekundę) nie kopiuje listy.
+    private SessionProfile[] _published = [];
+
     public ProfileBuilder(ProfileSettings settings)
     {
         Settings = settings;
@@ -25,17 +29,11 @@ public sealed class ProfileBuilder
     /// <summary>Zdarzenie wywoływane, gdy powstaje nowy profil (zaczęła się nowa sesja).</summary>
     public event EventHandler<SessionProfile>? ProfileCreated;
 
-    /// <summary>Kopia listy wszystkich profili posortowanych chronologicznie.</summary>
-    public IReadOnlyList<SessionProfile> Profiles
-    {
-        get
-        {
-            lock (_sync)
-            {
-                return [.. _profiles];
-            }
-        }
-    }
+    /// <summary>
+    /// Wszystkie profile posortowane chronologicznie – niezmienna migawka listy (nowy profil daje nową listę,
+    /// wcześniej pobrana się nie zmienia).
+    /// </summary>
+    public IReadOnlyList<SessionProfile> Profiles => Volatile.Read(ref _published);
 
     /// <summary>Przetwarza pojedynczy tick (transakcję na żywo).</summary>
     public void ProcessTick(Tick tick)
@@ -134,6 +132,7 @@ public sealed class ProfileBuilder
                 // Wstawiamy w kolejności chronologicznej (dane historyczne mogą przyjść po żywych).
                 var index = _profiles.FindIndex(p => p.SessionStart > sessionStart);
                 _profiles.Insert(index < 0 ? _profiles.Count : index, profile);
+                Volatile.Write(ref _published, [.. _profiles]);
                 created = profile;
             }
         }

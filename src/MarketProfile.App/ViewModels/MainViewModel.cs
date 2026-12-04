@@ -89,10 +89,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _refreshTimer.Tick += (_, _) =>
         {
-            RefreshSnapshots();
-            UpdateTempo();
+            // Po nowych migawkach ComposeViews przeliczył już tempo i parametry – nie powtarzamy tego.
+            var composed = RefreshSnapshots();
+            if (!composed)
+            {
+                UpdateTempo();
+            }
+
             UpdateVolumeComparison();
-            UpdateProfileStats();
+            if (!composed)
+            {
+                UpdateProfileStats();
+            }
+
             UpdatePeriodTimer();
             OnCandleTimer();
             OnBroadTimer();
@@ -1797,11 +1806,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         RefreshSnapshots();
     }
 
-    private void RefreshSnapshots()
+    /// <returns>True, gdy migawki się zmieniły i widoki zostały złożone na nowo (<see cref="ComposeViews"/>).</returns>
+    private bool RefreshSnapshots()
     {
         if (_builder is null)
         {
-            return;
+            return false;
         }
 
         var changed = _viewCutoffChanged;
@@ -1841,11 +1851,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         if (!changed && result.Count == _snapshots.Count)
         {
-            return;
+            return false;
         }
 
         _snapshots = result;
         ComposeViews();
+        return true;
     }
 
     /// <summary>Uzupełnia pasek z podsumowaniem najnowszego profilu.</summary>

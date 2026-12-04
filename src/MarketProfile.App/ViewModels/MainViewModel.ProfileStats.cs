@@ -83,7 +83,7 @@ public sealed partial class MainViewModel
         {
             if (!_fullSnapshots.TryGetValue(profile, out var cached) || cached.Version != profile.Version || cached.ToPeriod != toPeriod)
             {
-                cached = (profile.Version, toPeriod, profile.GetSnapshot(0, toPeriod));
+                cached = (profile.Version, toPeriod, StatsSnapshot(profile, toPeriod));
                 _fullSnapshots[profile] = cached;
             }
 
@@ -109,6 +109,22 @@ public sealed partial class MainViewModel
 
         SetProfileStats(stats, key);
         SaveProfileStatsAsync(stats);
+    }
+
+    /// <summary>
+    /// Migawka pełnej sesji do parametrów. Gdy wykres pokazuje ten profil w całości (nierozbity, ta sama wersja danych,
+    /// bez okresów po „teraz”), bierzemy jego migawkę – ta sama treść, bez budowania i trzymania drugiej kopii.
+    /// </summary>
+    private ProfileSnapshot StatsSnapshot(SessionProfile profile, int toPeriod)
+    {
+        if (_snapshotCache.TryGetValue(profile, out var shown) && shown.Version == profile.Version &&
+            shown.Parts is [{ FirstPeriod: 0 } whole] &&
+            (whole.Periods.Count == 0 || whole.Periods[^1].Index <= toPeriod))
+        {
+            return whole;
+        }
+
+        return profile.GetSnapshot(0, toPeriod);
     }
 
     private void SetProfileStats(IReadOnlyList<ProfileStats> stats, string key)
