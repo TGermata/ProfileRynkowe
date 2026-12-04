@@ -14,9 +14,13 @@ namespace MarketProfile.App.ViewModels;
 public sealed partial class MainViewModel
 {
     private readonly Dictionary<SessionProfile, (long Version, int ToPeriod, ProfileSnapshot Snapshot)> _fullSnapshots = [];
-    private string _statsKey = string.Empty;
+    // Wejście ostatniego przeliczenia (migawki z flagą zakończenia, w kolejności parametrów) i stan cen rozliczeniowych –
+    // parametry profilu zależą tylko od niego i profili wcześniejszych, więc przeliczamy od pierwszej zmiany.
+    private (ProfileSnapshot Snapshot, bool Complete)[] _statsInputs = [];
+    private (int Version, int Count, int TpoMinutes) _statsSettlements = (-1, -1, -1);
     private IReadOnlyList<ProfileStats> _profileStats = [];
     private readonly Dictionary<string, string> _savedStats = [];
+    private bool _statsSavedReal; // poprzednie przeliczenie było zapisywane do bazy
 
     /// <summary>Parametry wczytanych profili, od najstarszego (ostatni = bieżący profil).</summary>
     public IReadOnlyList<ProfileStats> ProfileStatsList => _profileStats;
@@ -32,7 +36,8 @@ public sealed partial class MainViewModel
     {
         if (_builder is null)
         {
-            SetProfileStats([], string.Empty);
+            _statsInputs = [];
+            SetProfileStats([]);
             return;
         }
 
@@ -69,15 +74,7 @@ public sealed partial class MainViewModel
             visible.Add((profile, toPeriod, complete));
         }
 
-        // Klucz stanu: wersje danych, odcięcie, zakończenie i ceny rozliczeniowe – bez zmian = bez przeliczania.
         var settlements = SettlementsForStats();
-        var key = $"{_settlementsVersion}:{settlements.Count}#" +
-                  string.Join("|", visible.Select(v => $"{v.Profile.SessionStart.Ticks}:{v.Profile.Version}:{v.ToPeriod}:{v.Complete}"));
-        if (key == _statsKey)
-        {
-            return;
-        }
-
         var snapshots = new List<(ProfileSnapshot Snapshot, bool Complete)>();
         foreach (var (profile, toPeriod, complete) in visible)
         {
@@ -99,16 +96,48 @@ public sealed partial class MainViewModel
             _fullSnapshots.Remove(stale);
         }
 
+        // Parametry profilu zależą od jego migawki, zakończenia, profili wcześniejszych i cen rozliczeniowych.
+        // Zwykle zmienia się tylko bieżący (ostatni) profil – wcześniejsze parametry bierzemy z poprzedniego przeliczenia.
+        var settlementsState = (_settlementsVersion, settlements.Count, tpoMinutes);
+        var unchanged = settlementsState == _statsSettlements && _profileStats.Count == _statsInputs.Length
+            ? CommonPrefix(snapshots, _statsInputs)
+            : 0;
+        if (unchanged == snapshots.Count && unchanged == _statsInputs.Length)
+        {
+            return; // nic się nie zmieniło
+        }
+
         var history = new List<ProfileSnapshot>(snapshots.Count);
         var stats = new List<ProfileStats>(snapshots.Count);
-        foreach (var (snapshot, complete) in snapshots)
+        for (var i = 0; i < snapshots.Count; i++)
         {
-            stats.Add(ProfileAnalyzer.Analyze(snapshot, history, complete, tpoMinutes, settlements: settlements));
+            var (snapshot, complete) = snapshots[i];
+            stats.Add(i < unchanged
+                ? _profileStats[i]
+                : ProfileAnalyzer.Analyze(snapshot, history, complete, tpoMinutes, settlements: settlements));
             history.Add(snapshot);
         }
 
-        SetProfileStats(stats, key);
-        SaveProfileStatsAsync(stats);
+        _statsInputs = [.. snapshots];
+        _statsSettlements = settlementsState;
+        SetProfileStats(stats);
+        SaveProfileStatsAsync(stats, unchanged);
+    }
+
+    /// <summary>Liczba początkowych pozycji, na których migawka (ta sama instancja) i zakończenie się nie zmieniły.</summary>
+    private static int CommonPrefix(List<(ProfileSnapshot Snapshot, bool Complete)> current,
+        (ProfileSnapshot Snapshot, bool Complete)[] previous)
+    {
+        var count = Math.Min(current.Count, previous.Length);
+        for (var i = 0; i < count; i++)
+        {
+            if (!ReferenceEquals(current[i].Snapshot, previous[i].Snapshot) || current[i].Complete != previous[i].Complete)
+            {
+                return i;
+            }
+        }
+
+        return count;
     }
 
     /// <summary>
@@ -127,9 +156,8 @@ public sealed partial class MainViewModel
         return profile.GetSnapshot(0, toPeriod);
     }
 
-    private void SetProfileStats(IReadOnlyList<ProfileStats> stats, string key)
+    private void SetProfileStats(IReadOnlyList<ProfileStats> stats)
     {
-        _statsKey = key;
         if (stats.Count == 0 && _profileStats.Count == 0)
         {
             return;
@@ -147,16 +175,22 @@ public sealed partial class MainViewModel
     /// która odtwarza te same prawdziwe dane); bieżąca sesja – tylko na żywo, po każdej nowej literze.
     /// Dane testowe z generatora nie są zapisywane.
     /// </summary>
-    private void SaveProfileStatsAsync(IReadOnlyList<ProfileStats> stats)
+    /// <param name="unchanged">
+    /// Liczba początkowych parametrów przepisanych bez zmian z poprzedniego przeliczenia – były już sprawdzone,
+    /// jeśli poprzednie przeliczenie też było zapisywane.
+    /// </param>
+    private void SaveProfileStatsAsync(IReadOnlyList<ProfileStats> stats, int unchanged)
     {
         var real = IsSimulationMode ? _simSource == MarketDataStore.SourceBroker : IsBrokerLive;
+        var checkedBefore = _statsSavedReal;
+        _statsSavedReal = real;
         if (!real)
         {
             return;
         }
 
         var toSave = new List<ProfileStats>();
-        foreach (var s in stats)
+        foreach (var s in checkedBefore ? stats.Skip(unchanged) : stats)
         {
             if (!s.IsComplete && (IsSimulationMode || !ReferenceEquals(s, stats[^1])))
             {
