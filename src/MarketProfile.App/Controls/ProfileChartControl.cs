@@ -41,7 +41,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
         nameof(Lines),
         typeof(IReadOnlyList<PriceLine>),
         typeof(ProfileChartControl),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(null, OnLinesLayerPropertyChanged));
 
     public IReadOnlyList<ProfileView>? Profiles
     {
@@ -76,7 +76,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
     /// </summary>
     public static readonly DependencyProperty TempoValueProperty = DependencyProperty.Register(
         nameof(TempoValue), typeof(double), typeof(ProfileChartControl),
-        new FrameworkPropertyMetadata(double.NaN, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(double.NaN, OnHudPropertyChanged));
 
     public double TempoValue
     {
@@ -90,7 +90,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
     /// </summary>
     public static readonly DependencyProperty TempoActiveProperty = DependencyProperty.Register(
         nameof(TempoActive), typeof(bool), typeof(ProfileChartControl),
-        new FrameworkPropertyMetadata(true, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(true, OnHudPropertyChanged));
 
     public bool TempoActive
     {
@@ -101,7 +101,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
     /// <summary>Opis stanu tempa pod wskaźnikiem (np. „Zwalnia ↑”, „Zatrzymanie przy 7674.75”).</summary>
     public static readonly DependencyProperty TempoStateTextProperty = DependencyProperty.Register(
         nameof(TempoStateText), typeof(string), typeof(ProfileChartControl),
-        new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(string.Empty, OnHudPropertyChanged));
 
     public string TempoStateText
     {
@@ -118,7 +118,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
         nameof(PeriodTimerText),
         typeof(string),
         typeof(ProfileChartControl),
-        new FrameworkPropertyMetadata(string.Empty, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(string.Empty, OnHudPropertyChanged));
 
     public string PeriodTimerText
     {
@@ -178,14 +178,22 @@ public sealed partial class ProfileChartControl : FrameworkElement
     /// </summary>
     public static readonly DependencyProperty AveragesProperty = DependencyProperty.Register(
         nameof(Averages), typeof(TpoAverageOverlay), typeof(ProfileChartControl),
-        new FrameworkPropertyMetadata(TpoAverageOverlay.Empty, FrameworkPropertyMetadataOptions.AffectsRender,
-            (d, e) => ((ProfileChartControl)d).UpdateBlinkTimer((TpoAverageOverlay?)e.NewValue)));
+        new FrameworkPropertyMetadata(TpoAverageOverlay.Empty, (d, e) =>
+        {
+            var chart = (ProfileChartControl)d;
+            chart.UpdateBlinkTimer((TpoAverageOverlay?)e.NewValue);
+            chart.UpdateLinesLayer();
+        }));
 
     /// <summary>Poziomy alarmowe, które właśnie zadziałały – migają (identyfikatory linii).</summary>
     public static readonly DependencyProperty FlashingAlertsProperty = DependencyProperty.Register(
         nameof(FlashingAlerts), typeof(IReadOnlySet<Guid>), typeof(ProfileChartControl),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender,
-            (d, e) => ((ProfileChartControl)d).UpdateAlertFlashTimer((IReadOnlySet<Guid>?)e.NewValue)));
+        new FrameworkPropertyMetadata(null, (d, e) =>
+        {
+            var chart = (ProfileChartControl)d;
+            chart.UpdateAlertFlashTimer((IReadOnlySet<Guid>?)e.NewValue);
+            chart.UpdateLinesLayer();
+        }));
 
     public IReadOnlySet<Guid>? FlashingAlerts
     {
@@ -196,7 +204,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
     /// <summary>Linie poziomów zapamiętanych w bazie (identyfikatory) – rysowane wyróżnione: opis na tle.</summary>
     public static readonly DependencyProperty StoredLevelLinesProperty = DependencyProperty.Register(
         nameof(StoredLevelLines), typeof(IReadOnlySet<Guid>), typeof(ProfileChartControl),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(null, OnLinesLayerPropertyChanged));
 
     public IReadOnlySet<Guid>? StoredLevelLines
     {
@@ -207,7 +215,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
     /// <summary>Linie ukryte (poziomy, które w cofniętej symulacji jeszcze nie wystąpiły) – nie są rysowane ani klikalne.</summary>
     public static readonly DependencyProperty HiddenLevelLinesProperty = DependencyProperty.Register(
         nameof(HiddenLevelLines), typeof(IReadOnlySet<Guid>), typeof(ProfileChartControl),
-        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+        new FrameworkPropertyMetadata(null, OnLinesLayerPropertyChanged));
 
     public IReadOnlySet<Guid>? HiddenLevelLines
     {
@@ -250,7 +258,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
             _alertFlashTimer.Tick += (_, _) =>
             {
                 _alertFlashOn = !_alertFlashOn;
-                InvalidateVisual();
+                UpdateLinesLayer(); // miga tylko warstwa linii – profile zostają
             };
         }
 
@@ -279,7 +287,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
             _blinkTimer.Tick += (_, _) =>
             {
                 _blinkVisible = !_blinkVisible;
-                InvalidateVisual();
+                UpdateLinesLayer();
             };
         }
 
@@ -462,6 +470,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
     {
         Focusable = true;
         ClipToBounds = true;
+        AddLayers();
     }
 
     // =====================================================================
@@ -479,12 +488,14 @@ public sealed partial class ProfileChartControl : FrameworkElement
         if (!_hasData)
         {
             DrawText(dc, "Brak danych", 14, DimTextBrush, new Point(20, 20)); // przyczyna – w polu informacji
-            UpdateCrosshair();
+            _latest = null;
+            UpdateOverlayLayers();
             return;
         }
 
         // Ostatnią cenę bierzemy z najnowszego profilu, nawet jeśli jego sesja jest ukryta.
         var latest = all![^1].Snapshot;
+        _latest = latest;
         _lastRowHeight = latest.RowHeight;
         _lastTickSize = latest.TickSize;
 
@@ -577,13 +588,11 @@ public sealed partial class ProfileChartControl : FrameworkElement
         }
 
         DrawUpcomingEventBand(dc, layout, chartRight);
-        DrawAverageLines(dc, chartRight);
-        DrawPriceLines(dc, chartRight);
         dc.Pop();
 
         DrawPriceAxis(dc, chartRight, latest);
-        DrawTempoGauge(dc, chartRight, DrawPeriodTimer(dc, chartRight));
-        UpdateCrosshair(); // nowe dane / przesunięcie – etykiety kursora (cena, słupek) na nowo
+        // Linie, ostatnia cena, zegar, wskaźnik tempa i kursor – na osobnych warstwach (nowe dane / przesunięcie).
+        UpdateOverlayLayers();
     }
 
     /// <summary>Pozycja kolumny profilu w układzie (także poza ekranem).</summary>
@@ -645,9 +654,18 @@ public sealed partial class ProfileChartControl : FrameworkElement
     /// Szerokość obszaru liter w kolumnach: w trybie Split jedna kolumna na każdy okres TPO,
     /// w trybie zwykłym – tyle, ile liter ma najdłuższy wiersz.
     /// </summary>
-    private static int LetterColumns(ProfileView view) => view.IsExpanded
-        ? view.Snapshot.Periods.Max(p => p.Index) - view.Snapshot.FirstPeriod + 1
-        : view.Snapshot.Levels.Max(l => l.TpoCount);
+    private static int LetterColumns(ProfileView view)
+    {
+        // Migawka się nie zmienia – liczymy raz (dopasowanie powiększenia woła to wielokrotnie przy każdym rysowaniu).
+        var counts = LetterColumnCache.GetValue(view.Snapshot, static s => new LetterCounts(
+            s.Periods.Count == 0 ? 0 : s.Periods.Max(p => p.Index) - s.FirstPeriod + 1,
+            s.Levels.Count == 0 ? 0 : s.Levels.Max(l => l.TpoCount)));
+        return view.IsExpanded ? counts.Periods : counts.Letters;
+    }
+
+    private sealed record LetterCounts(int Periods, int Letters);
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<ProfileSnapshot, LetterCounts> LetterColumnCache = new();
 
     /// <summary>
     /// Szerokość całej kolumny profilu przy danej szerokości litery:
@@ -836,6 +854,24 @@ public sealed partial class ProfileChartControl : FrameworkElement
         return pens;
     }
 
+    private (bool Active, double Dpi, FormattedText[] Labels)? _gaugeLabels;
+
+    /// <summary>Podpisy podziałki wskaźnika tempa (w kolorze aktywnym albo nieaktywnym) – z pamięci podręcznej.</summary>
+    private FormattedText[] GaugeScaleLabels(bool active, Typeface typeface, double dpi)
+    {
+        if (_gaugeLabels is { } cached && cached.Active == active && cached.Dpi == dpi)
+        {
+            return cached.Labels;
+        }
+
+        var labels = TempoColors.ScaleMarks.Select(mark => new FormattedText(
+            mark.ToString("0", CultureInfo.CurrentCulture) + (mark >= TempoColors.ScaleMax ? "+" : string.Empty),
+            CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 9,
+            active ? GaugeLabelBrush : GaugeInactiveBrush, dpi)).ToArray();
+        _gaugeLabels = (active, dpi, labels);
+        return labels;
+    }
+
     /// <summary>Punkt na łuku wskaźnika dla położenia na skali (0 = lewa strona, 1 = prawa).</summary>
     private static Point GaugePoint(Point center, double radius, double position)
     {
@@ -915,15 +951,14 @@ public sealed partial class ProfileChartControl : FrameworkElement
             dc.DrawLine(active ? GaugeArcPens[i] : GaugeInactiveArcPen, GaugePoint(center, GaugeRadius, from), GaugePoint(center, GaugeRadius, to));
         }
 
-        // Podziałka 0, 1, 2, 5, 10, 20, 30+ (skala logarytmiczna).
-        foreach (var mark in TempoColors.ScaleMarks)
+        // Podziałka 0, 1, 2, 5, 10, 20, 30+ (skala logarytmiczna). Podpisy są stałe – tworzone raz.
+        var labels = GaugeScaleLabels(active, regular, dpi);
+        for (var i = 0; i < TempoColors.ScaleMarks.Count; i++)
         {
-            var position = TempoColors.Position(mark);
+            var position = TempoColors.Position(TempoColors.ScaleMarks[i]);
             dc.DrawLine(active ? GaugeTickPen : GaugeInactiveTickPen, GaugePoint(center, GaugeRadius - GaugeArcThickness / 2 - 1, position),
                 GaugePoint(center, GaugeRadius - GaugeArcThickness / 2 - 6, position));
-            var text = mark.ToString("0", CultureInfo.CurrentCulture) + (mark >= TempoColors.ScaleMax ? "+" : string.Empty);
-            var label = new FormattedText(text, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, regular, 9,
-                active ? GaugeLabelBrush : GaugeInactiveBrush, dpi);
+            var label = labels[i];
             var at = GaugePoint(center, GaugeRadius + GaugeArcThickness / 2 + 10, position); // podpisy na zewnątrz łuku – wskazówka ich nie zasłania
             dc.DrawText(label, new Point(at.X - label.Width / 2, at.Y - label.Height / 2));
         }
@@ -1369,9 +1404,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
         var headBaseX = tip.X - direction * head;
 
         // Trzon – od końca strzałki do podstawy grotu.
-        var pen = new Pen(brush, style.ArrowThickness);
-        pen.Freeze();
-        dc.DrawLine(pen, new Point(tailX, tip.Y), new Point(headBaseX, tip.Y));
+        dc.DrawLine(ArrowPen(brush, style.ArrowThickness), new Point(tailX, tip.Y), new Point(headBaseX, tip.Y));
 
         // Grot – trójkąt o wysokości równej wielkości grotu.
         var geometry = new StreamGeometry();
@@ -1509,9 +1542,9 @@ public sealed partial class ProfileChartControl : FrameworkElement
             // Poziom zapamiętany w bazie – własne krycie i opis na tle; linia poziomu profilu – krycie z ustawień.
             var stored = StoredLevelLines?.Contains(line.Id) == true;
             var brush = stored
-                ? ColorUtil.ToBrush(line.Color, Appearance.StoredLevelOpacity)
+                ? OpacityBrush(line.Color, Appearance.StoredLevelOpacity)
                 : ProfileLevelLabel().IsMatch(line.Label)
-                    ? ColorUtil.ToBrush(line.Color, Appearance.ProfileLineOpacity)
+                    ? OpacityBrush(line.Color, Appearance.ProfileLineOpacity)
                     : CreateBrush(line.Color);
             dc.DrawLine(CreatePen(brush, line.Thickness, line.Style), new Point(0, y), new Point(chartRight, y));
 
@@ -1596,7 +1629,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
         return Frozen(copy);
     }
 
-    /// <summary>Rysuje oś cen po prawej stronie, znaczniki linii cenowych oraz ostatniej ceny.</summary>
+    /// <summary>Rysuje oś cen po prawej stronie: tło i podziałkę cen (znaczniki linii – <see cref="DrawAxisMarkers"/>).</summary>
     private void DrawPriceAxis(DrawingContext dc, double chartRight, ProfileSnapshot latest)
     {
         dc.DrawRectangle(HeaderBrush, null, new Rect(chartRight, 0, AxisWidth, ActualHeight));
@@ -1621,7 +1654,14 @@ public sealed partial class ProfileChartControl : FrameworkElement
             var label = CreateText(FormatPrice(price), 11, DimTextBrush, UiTypeface);
             dc.DrawText(label, new Point(chartRight + 8, y - label.Height / 2));
         }
+    }
 
+    /// <summary>
+    /// Etykiety na osi cen rysowane na warstwie linii: średnie, linie cenowe i ostatnia cena (z przerywaną linią
+    /// przez wykres).
+    /// </summary>
+    private void DrawAxisMarkers(DrawingContext dc, double chartRight, ProfileSnapshot latest)
+    {
         // Etykiety średnich (z wykresu dziennego) na osi – w kolorze średniej.
         if (Averages is { ShowAxisLabel: true } averages)
         {
@@ -1857,8 +1897,10 @@ public sealed partial class ProfileChartControl : FrameworkElement
 
         if (_draggedLine is not null)
         {
-            // Przeciąganie linii – linia "przykleja się" do pełnych ticków.
+            // Przeciąganie linii – linia "przykleja się" do pełnych ticków. Przerysowujemy tylko warstwę linii.
             _draggedLinePrice = YToTickPrice(position.Y);
+            UpdateLinesLayer();
+            return;
         }
         else
         {
@@ -2352,6 +2394,39 @@ public sealed partial class ProfileChartControl : FrameworkElement
         var pen = new Pen(brush, thickness) { DashStyle = ChartStyle.ToDashStyle(style) };
 
         return Frozen(pen);
+    }
+
+    // Pędzle z kryciem i pióra strzałek – tworzone raz, a nie przy każdym przerysowaniu (kolory pochodzą z ustawień,
+    // więc różnych wartości jest niewiele).
+    private static readonly Dictionary<(string Color, int Opacity), Brush> OpacityBrushCache = new();
+    private static readonly Dictionary<(Brush Brush, double Thickness), Pen> ArrowPenCache = new();
+
+    private static Brush OpacityBrush(string? color, int opacityPercent)
+    {
+        var key = (color ?? string.Empty, opacityPercent);
+        if (!OpacityBrushCache.TryGetValue(key, out var brush))
+        {
+            brush = ColorUtil.ToBrush(color, opacityPercent);
+            OpacityBrushCache[key] = brush;
+        }
+
+        return brush;
+    }
+
+    private static Pen ArrowPen(Brush brush, double thickness)
+    {
+        if (!ArrowPenCache.TryGetValue((brush, thickness), out var pen))
+        {
+            if (ArrowPenCache.Count > 64)
+            {
+                ArrowPenCache.Clear(); // po wielu zmianach stylu – nie trzymamy starych pędzli
+            }
+
+            pen = Frozen(new Pen(brush, thickness));
+            ArrowPenCache[(brush, thickness)] = pen;
+        }
+
+        return pen;
     }
 
     /// <summary>Rozmiar czcionki liter dopasowany do wysokości wiersza i szerokości litery.</summary>

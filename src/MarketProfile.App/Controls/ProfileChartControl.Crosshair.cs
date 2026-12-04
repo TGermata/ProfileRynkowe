@@ -9,8 +9,8 @@ namespace MarketProfile.App.Controls;
 /// Kursor z liniami (włączany z panelu narzędzi albo klawiszem C): pozioma linia z ceną na osi cen i pionowa linia
 /// z profilem oraz słupkiem TPO (litera i godziny) pod kursorem – etykieta na dole wykresu.
 ///
-/// Kursor jest rysowany na osobnej warstwie (<see cref="DrawingVisual"/> nad wykresem), więc ruch myszy przerysowuje
-/// tylko dwie linie i etykiety, a nie cały wykres z profilami.
+/// Kursor jest rysowany na osobnej, najwyższej warstwie (zob. ProfileChartControl.Layers.cs), więc ruch myszy
+/// przerysowuje tylko dwie linie i etykiety, a nie cały wykres z profilami.
 /// </summary>
 public sealed partial class ProfileChartControl
 {
@@ -30,28 +30,8 @@ public sealed partial class ProfileChartControl
     private static readonly Pen CrosshairPen = Frozen(new Pen(CrosshairBrush, 1) { DashStyle = DashStyles.Dash });
     private static readonly Brush CrosshairLabelBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xC8, 0xCD, 0xD4)));
 
-    private DrawingVisual? _crosshairLayer;
+    private bool _crosshairUsed;      // kursor był kiedyś włączony – warstwa ma coś do wyczyszczenia
     private Point? _cursorPosition;   // położenie myszy nad wykresem (null = mysz poza wykresem)
-
-    /// <summary>Warstwa kursora – tworzona przy pierwszym użyciu, rysowana nad wykresem.</summary>
-    private DrawingVisual CrosshairLayer
-    {
-        get
-        {
-            if (_crosshairLayer is null)
-            {
-                _crosshairLayer = new DrawingVisual();
-                AddVisualChild(_crosshairLayer);
-            }
-
-            return _crosshairLayer;
-        }
-    }
-
-    protected override int VisualChildrenCount => _crosshairLayer is null ? 0 : 1;
-
-    protected override Visual GetVisualChild(int index) =>
-        _crosshairLayer ?? throw new ArgumentOutOfRangeException(nameof(index));
 
     protected override void OnMouseLeave(MouseEventArgs e)
     {
@@ -76,12 +56,13 @@ public sealed partial class ProfileChartControl
     /// <summary>Przerysowuje warstwę kursora (po ruchu myszy i po każdym przerysowaniu wykresu).</summary>
     private void UpdateCrosshair()
     {
-        if (_crosshairLayer is null && !CrosshairEnabled)
+        if (!_crosshairUsed && !CrosshairEnabled)
         {
-            return; // kursora nigdy nie włączono – nie tworzymy warstwy
+            return; // kursora nigdy nie włączono – warstwa pusta
         }
 
-        using var dc = CrosshairLayer.RenderOpen();
+        _crosshairUsed = true;
+        using var dc = _crosshairLayer.RenderOpen();
         var chartRight = ActualWidth - AxisWidth;
         if (!CrosshairEnabled || !_hasData || _cursorPosition is not { } p ||
             p.X < 0 || p.X > chartRight || p.Y < HeaderHeight || p.Y > ActualHeight)
