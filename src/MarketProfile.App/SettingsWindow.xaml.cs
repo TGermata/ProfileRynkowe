@@ -32,6 +32,9 @@ public partial class SettingsWindow : Window
     /// <summary>Generuje dane testowe do bazy (w tle – okno pozostaje responsywne).</summary>
     private async void OnGenerateTestDataClick(object sender, RoutedEventArgs e) => await _viewModel.GenerateTestDataAsync();
 
+    /// <summary>Kompaktuje plik bazy (w tle – okno pozostaje responsywne).</summary>
+    private async void OnCompactDatabaseClick(object sender, RoutedEventArgs e) => await _viewModel.CompactDatabaseAsync();
+
     // Zakładka „Wykres D/W/M”.
     private void OnAddMovingAverageClick(object sender, RoutedEventArgs e) => _viewModel.AddMovingAverage();
 

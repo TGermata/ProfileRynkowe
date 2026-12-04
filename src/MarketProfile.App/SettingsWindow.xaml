@@ -1618,6 +1618,18 @@
                                     <StackPanel>
                                         <TextBlock Text="{Binding DatabaseInfo}" TextWrapping="Wrap" />
                                         <TextBlock Style="{StaticResource Hint}" Text="{Binding DatabasePath}" />
+                                        <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                            <TextBlock Text="Przechowuj ticki" />
+                                            <TextBox Text="{Binding TickRetentionDays}" Width="50"
+                                                     ToolTip="Ticki starsze niż tyle dni są usuwane (wszystkich instrumentów) przy starcie aplikacji i po zapisaniu ustawień. Minuty bez zapisanej świecy 1-min dostają świecę zbudowaną z tych ticków – profile starszych dni się nie zmieniają; znika tylko przebieg transakcji wewnątrz minuty (dokładne odtwarzanie w symulacji i strona transakcji)." />
+                                            <TextBlock Style="{StaticResource Hint}" Text="dni; 0 = bez limitu (nie mniej niż dni pobieranych ticków)" />
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Button Content="Kompaktuj bazę" Margin="4" IsEnabled="{Binding CanCompact}" Click="OnCompactDatabaseClick"
+                                                    ToolTip="Odzyskuje miejsce na dysku po usuniętych danych (VACUUM). Przy dużej bazie trwa kilkadziesiąt sekund i potrzebuje chwilowo tyle wolnego miejsca, ile zajmuje baza; zapis ticków na żywo w tym czasie czeka." />
+                                            <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center"
+                                                       Text="po usunięciu starych ticków plik bazy zmniejsza się dopiero po kompaktowaniu" />
+                                        </StackPanel>
                                     </StackPanel>
                                 </GroupBox>
 

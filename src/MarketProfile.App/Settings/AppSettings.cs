@@ -167,6 +167,13 @@ public sealed record AppSettings
     /// </summary>
     public int BackgroundTickDays { get; init; } = 5;
 
+    /// <summary>
+    /// Ile dni ticków trzymać w bazie (wszystkich instrumentów; 0 = bez limitu). Starsze ticki są usuwane przy starcie
+    /// i po zmianie ustawienia – minuty bez zapisanej świecy dostają świecę z tych ticków, więc profile się nie zmieniają.
+    /// Nie mniej niż <see cref="BackgroundTickDays"/> (inaczej pobieranie w tle ściągałoby usunięte ticki od nowa).
+    /// </summary>
+    public int TickRetentionDays { get; init; }
+
     /// <summary>Czy pokazywać na wykresie wskaźnik tempa budowania TPO (ze wskazówką).</summary>
     public bool TempoGauge { get; init; } = true;
 

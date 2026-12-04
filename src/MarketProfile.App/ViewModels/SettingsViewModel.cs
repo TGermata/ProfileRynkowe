@@ -22,6 +22,7 @@ public sealed class SettingsViewModel : ObservableObject
     private string _error = string.Empty;
     private string _databaseInfo = string.Empty;
     private bool _isGenerating;
+    private bool _isCompacting;
 
     public SettingsViewModel(AppSettings settings, MarketDataStore store)
     {
@@ -59,6 +60,7 @@ public sealed class SettingsViewModel : ObservableObject
         TestDataDays = ToText(settings.TestDataDays);
         BackgroundHistoryDays = ToText(settings.BackgroundHistoryDays);
         BackgroundTickDays = ToText(settings.BackgroundTickDays);
+        TickRetentionDays = ToText(settings.TickRetentionDays);
         _ = RefreshDatabaseInfoAsync(); // w tle – liczenie ticków nie blokuje otwarcia okna
 
         // Sesje i TPO.
@@ -1512,6 +1514,49 @@ public sealed class SettingsViewModel : ObservableObject
     /// <summary>Ile ostatnich dni kompletnych ticków pobierać w tle (0 = tylko świece).</summary>
     public string BackgroundTickDays { get; set; }
 
+    /// <summary>Ile dni ticków trzymać w bazie (0 = bez limitu).</summary>
+    public string TickRetentionDays { get; set; }
+
+    /// <summary>Czy trwa kompaktowanie bazy (blokuje przycisk).</summary>
+    public bool IsCompacting
+    {
+        get => _isCompacting;
+        private set
+        {
+            if (SetProperty(ref _isCompacting, value))
+            {
+                OnPropertyChanged(nameof(CanCompact));
+            }
+        }
+    }
+
+    public bool CanCompact => !IsCompacting;
+
+    /// <summary>
+    /// Kompaktuje plik bazy (odzyskuje miejsce po usuniętych danych) – w tle; przy dużej bazie trwa kilkadziesiąt sekund.
+    /// </summary>
+    public async Task CompactDatabaseAsync()
+    {
+        IsCompacting = true;
+        DatabaseInfo = "Kompaktowanie bazy – przy dużej bazie może to potrwać kilkadziesiąt sekund...";
+        try
+        {
+            var (before, after) = await Task.Run(() => _store.Compact());
+            AppLog.Info("Baza", $"skompaktowana: {before / 1048576.0:N0} MB → {after / 1048576.0:N0} MB");
+            await RefreshDatabaseInfoAsync(
+                $"\nSkompaktowano: {before / 1048576.0:N0} MB → {after / 1048576.0:N0} MB.");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Baza", "kompaktowanie nie powiodło się", ex);
+            DatabaseInfo = $"Kompaktowanie nie powiodło się: {ex.Message}";
+        }
+        finally
+        {
+            IsCompacting = false;
+        }
+    }
+
     /// <summary>Informacja o danych instrumentu zapisanych w bazie.</summary>
     public string DatabaseInfo
     {
@@ -1823,6 +1868,12 @@ public sealed class SettingsViewModel : ObservableObject
             return Fail($"Dane w tle: podaj liczbę dni ticków od 0 do {backgroundDays} (nie więcej niż dni historii świec).");
         }
 
+        if (!TryParseInt(TickRetentionDays, 0, 3650, out var retentionDays) || (retentionDays > 0 && retentionDays < tickDays))
+        {
+            return Fail($"Baza: przechowywanie ticków – podaj 0 (bez limitu) albo liczbę dni od {Math.Max(1, tickDays)} do 3650 " +
+                        "(nie mniej niż dni pobieranych ticków – inaczej usunięte ticki pobierałyby się od nowa).");
+        }
+
         if (!ColorUtil.TryParse(VolumeBarColor, out _) || !ColorUtil.TryParse(VolumeVpocColor, out _) ||
             !ColorUtil.TryParse(VolumeDeltaBuyColor, out _) || !ColorUtil.TryParse(VolumeDeltaSellColor, out _))
         {
@@ -2053,6 +2104,7 @@ public sealed class SettingsViewModel : ObservableObject
             TestDataDays = testDays,
             BackgroundHistoryDays = backgroundDays,
             BackgroundTickDays = tickDays,
+            TickRetentionDays = retentionDays,
             VolumeProfile = VolumeMode,
             VolumeDisplay = VolumeDisplayDelta ? VolumeDisplayKind.Delta : VolumeDisplayKind.Total,
             VolumeLabels = new VolumeLabelStyle

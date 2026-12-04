@@ -113,6 +113,27 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         RefreshTickDownloadText();
         RunSafely(LoadDailyBarsAsync()); // średnie dzienne na wykresie TPO
         InitializeCalendar();            // kalendarz wydarzeń: wczytanie z bazy, synchronizacja źródeł w tle
+        RunSafely(ApplyTickRetentionAsync(_settings.TickRetentionDays), "Usuwanie starych ticków");
+    }
+
+    /// <summary>
+    /// Usuwa z bazy ticki starsze niż <paramref name="days"/> dni (0 = bez limitu) – w tle. Minuty bez zapisanej świecy
+    /// dostają świecę z tych ticków (profile się nie zmieniają). Miejsce na dysku odzyskuje dopiero „Kompaktuj bazę”.
+    /// </summary>
+    private async Task ApplyTickRetentionAsync(int days)
+    {
+        if (days <= 0)
+        {
+            return;
+        }
+
+        var store = GetStore();
+        var cutoff = DateTimeOffset.UtcNow.Date.AddDays(-days);
+        var deleted = await Task.Run(() => store.DeleteTicksBefore(new DateTimeOffset(cutoff, TimeSpan.Zero)));
+        if (deleted > 0)
+        {
+            AppLog.Info("Baza", $"usunięto {deleted:N0} ticków starszych niż {days} dni (przed {cutoff:yyyy-MM-dd})");
+        }
     }
 
     /// <summary>Bieżące ustawienia aplikacji.</summary>
@@ -1321,8 +1342,16 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             _nextCandleIbRefresh = null;
         }
 
+        var retentionTightened = newSettings.TickRetentionDays > 0 &&
+                                 (_settings.TickRetentionDays == 0 || newSettings.TickRetentionDays < _settings.TickRetentionDays);
+
         _settings = newSettings;
         SettingsStore.Save(newSettings);
+        if (retentionTightened)
+        {
+            RunSafely(ApplyTickRetentionAsync(newSettings.TickRetentionDays), "Usuwanie starych ticków");
+        }
+
         Appearance = ChartStyle.Create(newSettings);
         NotifyDisplayOptions();
         OnPropertyChanged(nameof(Settings));
