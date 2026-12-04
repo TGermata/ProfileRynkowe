@@ -148,6 +148,20 @@ public sealed partial class MainViewModel
         Hint(muted.Count == 0 ? "Brak sygnału do wyciszenia" : $"🔕 Wyciszono sygnał: {string.Join(", ", muted.Select(e => ShortTitle(e.Title)))}");
     }
 
+    /// <summary>Dzwonek w rogu okna, drugie kliknięcie: przywraca dźwięk wyciszonych aktywnych (migających) wydarzeń.</summary>
+    public void UnmuteEventSound()
+    {
+        var now = CalendarNow;
+        var restored = ChartEvents(_settings.Calendar.AlarmMinImportance)
+            .Where(e => IsBlinking(e, now) && _mutedLoopEvents.Remove(LoopKey(e)))
+            .ToList();
+
+        UpdateLoopSound();
+        UpdateEventBands();
+        UpdateAlarmIndicator();
+        Hint(restored.Count == 0 ? "Brak wyciszonego sygnału" : $"🔔 Przywrócono sygnał: {string.Join(", ", restored.Select(e => ShortTitle(e.Title)))}");
+    }
+
     /// <summary>
     /// Czy wydarzenie jest na wykresach: wybór użytkownika z zakładki Kalendarz (pole „Na wykresie”), a bez wyboru –
     /// waga od progu z ustawień. Ukryte – nigdy.

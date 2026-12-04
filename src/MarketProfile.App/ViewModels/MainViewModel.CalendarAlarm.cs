@@ -77,9 +77,18 @@ public sealed partial class MainViewModel
     /// <summary>Alarmy kalendarza wyłączone – w rogu mały szary dzwonek do ponownego włączenia.</summary>
     public bool CalendarAlarmsDisabled => !CalendarAlarmsEnabled;
 
+    /// <summary>Kliknięcie dzwonka – przełącznik: wycisza alarm aktywnych wydarzeń, ponowne kliknięcie przywraca dźwięk.</summary>
     public ICommand MuteCalendarAlarmCommand => _muteCalendarAlarm ??= new AsyncRelayCommand(() =>
     {
-        MuteEventSound();
+        if (CalendarAlarmMuted)
+        {
+            UnmuteEventSound();
+        }
+        else
+        {
+            MuteEventSound();
+        }
+
         return Task.CompletedTask;
     });
 
@@ -119,7 +128,7 @@ public sealed partial class MainViewModel
         CalendarAlarmMuted = active.All(e => _mutedLoopEvents.Contains(LoopKey(e)));
         CalendarAlarmTooltip = string.Join("\n", active.Select(e =>
                 $"{e.Title} – {TimeZoneInfo.ConvertTime(e.Start, UsMarketCalendar.Eastern).ToString("HH:mm", CultureInfo.InvariantCulture)} ET ({Countdown(e.Start - now)})")) +
-            (CalendarAlarmMuted ? "\n\nAlarm wyciszony. Prawy przycisk – wyłączenie alarmów kalendarza."
+            (CalendarAlarmMuted ? "\n\nAlarm wyciszony – kliknij, aby przywrócić dźwięk. Prawy przycisk – wyłączenie alarmów kalendarza."
                 : "\n\nKliknij, aby wyciszyć alarm. Prawy przycisk – wyłączenie alarmów kalendarza.");
     }
 }
