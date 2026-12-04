@@ -101,11 +101,52 @@ public sealed class PeriodLevelsTests
             // Poprawiona świeca (np. odświeżona z brokera) nadpisuje poziom.
             store.SaveClosed("ES", BarInterval.Week, [At(2026, 11, 23, 121, 104)], cashOnly: true, new DateOnly(2026, 12, 2));
 
-            var weeks = store.Read("ES", BarInterval.Week);
+            // Seria pełnej doby to osobne wiersze – nie nadpisuje serii kasowej.
+            store.SaveClosed("ES", BarInterval.Week, [At(2026, 11, 23, 125, 99)], cashOnly: false, new DateOnly(2026, 12, 2));
+
+            var weeks = store.Read("ES", BarInterval.Week, cashOnly: true);
             Assert.Equal(2, weeks.Count);
             Assert.Equal((new DateOnly(2026, 11, 23), 121m, 104m), weeks[1]);
-            Assert.Equal(2, store.Read("ES", BarInterval.Month).Count);
-            Assert.Empty(store.Read("NQ", BarInterval.Week));
+            Assert.Equal((new DateOnly(2026, 11, 23), 125m, 99m), Assert.Single(store.Read("ES", BarInterval.Week, cashOnly: false)));
+            Assert.Equal(2, store.Read("ES", BarInterval.Month, cashOnly: true).Count);
+            Assert.Empty(store.Read("NQ", BarInterval.Week, cashOnly: true));
+        }
+        finally
+        {
+            foreach (var file in Directory.GetFiles(Path.GetTempPath(), Path.GetFileName(path) + "*"))
+            {
+                File.Delete(file);
+            }
+        }
+    }
+
+    [Fact]
+    public void Store_MigratesOldKey_KeepingRows()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"period-{Guid.NewGuid():N}.db");
+        try
+        {
+            // Tabela z wcześniejszej wersji – klucz bez cash_only.
+            using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+            {
+                connection.Open();
+                using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE period_levels (symbol TEXT NOT NULL, interval TEXT NOT NULL, period_start TEXT NOT NULL,
+                        high REAL NOT NULL, low REAL NOT NULL, cash_only INTEGER NOT NULL, updated_at TEXT NOT NULL,
+                        PRIMARY KEY (symbol, interval, period_start));
+                    INSERT INTO period_levels VALUES ('ES', 'W', '2026-11-23', 120, 105, 1, '2026-11-30T00:00:00Z');
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            var store = new PeriodLevelStore(path);
+            Assert.Equal((new DateOnly(2026, 11, 23), 120m, 105m), Assert.Single(store.Read("ES", BarInterval.Week, cashOnly: true)));
+
+            store.SaveClosed("ES", BarInterval.Week, [At(2026, 11, 23, 125, 99)], cashOnly: false, new DateOnly(2026, 12, 2));
+            Assert.Single(store.Read("ES", BarInterval.Week, cashOnly: true)); // seria kasowa nienadpisana
+            _ = new PeriodLevelStore(path); // ponowne otwarcie – migracja już nie działa
+            Assert.Single(store.Read("ES", BarInterval.Week, cashOnly: false));
         }
         finally
         {
