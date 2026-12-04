@@ -23,11 +23,19 @@ public sealed record AppSettings
     public List<Instrument> Instruments { get; init; } = [];
 
     // --- Przestarzałe: wspólne godziny sesji z wcześniejszych wersji (czas Nowego Jorku).
-    //     Używane tylko jednorazowo – do przeniesienia ustawień użytkownika do ES i NQ. ---
-    public string DaySessionStart { get; init; } = "09:30";
-    public string DaySessionEnd { get; init; } = "16:00";
-    public string NightSessionStart { get; init; } = "18:00";
-    public string NightSessionEnd { get; init; } = "09:30";
+    //     Czytane tylko ze starego pliku – jednorazowo przenoszone do ES i NQ, potem czyszczone i już nie zapisywane
+    //     (godziny sesji są przy instrumencie). ---
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DaySessionStart { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? DaySessionEnd { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NightSessionStart { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NightSessionEnd { get; init; }
 
     /// <summary>Wysokość wiersza TPO w tickach.</summary>
     public int TicksPerRow { get; init; } = 4;
@@ -100,8 +108,12 @@ public sealed record AppSettings
     /// <summary>Identyfikator klienta API.</summary>
     public int IbClientId { get; init; } = 1;
 
-    /// <summary>Przestarzałe: wspólny miesiąc kontraktu – przenoszony do ES i NQ (teraz jest przy instrumencie).</summary>
-    public string IbContractMonth { get; init; } = string.Empty;
+    /// <summary>
+    /// Przestarzałe: wspólny miesiąc kontraktu – czytany tylko ze starego pliku, przenoszony do ES i NQ (teraz jest
+    /// przy instrumencie), potem czyszczony i już nie zapisywany.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? IbContractMonth { get; init; }
 
     /// <summary>Rodzaj danych z IB: na żywo (wymaga subskrypcji) / opóźnione / opóźnione zamrożone.</summary>
     [JsonConverter(typeof(JsonStringEnumConverter<IbDataType>))]
@@ -431,10 +443,10 @@ public sealed record AppSettings
     {
         if (Instruments.Count > 0)
         {
-            return WithDownloadDefaults().WithCmeDefaults();
+            return WithDownloadDefaults().WithCmeDefaults().WithoutLegacySessionFields();
         }
 
-        TimeOnly Parse(string text, TimeOnly fallback) =>
+        TimeOnly Parse(string? text, TimeOnly fallback) =>
             TimeOnly.TryParseExact(text?.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : fallback;
 
         var instruments = Instrument.BuiltIn
@@ -445,14 +457,28 @@ public sealed record AppSettings
                     DayEnd = Parse(DaySessionEnd, i.DayEnd),
                     NightStart = Parse(NightSessionStart, i.NightStart),
                     NightEnd = Parse(NightSessionEnd, i.NightEnd),
-                    ContractMonth = IbContractMonth,
+                    ContractMonth = IbContractMonth ?? string.Empty,
                     TicksPerRow = 0, // ES/NQ korzystały dotąd ze wspólnej wysokości wiersza – zostaje bez zmian
                 }
                 : i)
             .ToList();
 
-        return this with { Instruments = instruments, DownloadDefaultsApplied = true, CmeDefaultsApplied = true };
+        return (this with { Instruments = instruments, DownloadDefaultsApplied = true, CmeDefaultsApplied = true })
+            .WithoutLegacySessionFields();
     }
+
+    /// <summary>
+    /// Czyści przestarzałe wspólne godziny sesji i miesiąc kontraktu – są już przeniesione do instrumentów, a puste
+    /// nie trafiają do pliku (nie dublują ustawień instrumentów).
+    /// </summary>
+    private AppSettings WithoutLegacySessionFields() => this with
+    {
+        DaySessionStart = null,
+        DaySessionEnd = null,
+        NightSessionStart = null,
+        NightSessionEnd = null,
+        IbContractMonth = null,
+    };
 
     /// <summary>Jednorazowo uzupełnia kody produktów CME wbudowanych instrumentów w liście z wcześniejszej wersji.</summary>
     private AppSettings WithCmeDefaults()
