@@ -157,7 +157,7 @@ public sealed class DatabaseReplayFeed : IMarketDataFeed
         // Sprawdzamy, czy w bazie są dane do odtworzenia – jeśli nie, podpowiadamy dostępny zakres.
         if (_source is null || !_store.HasData(_symbol, From, To, _source))
         {
-            var range = _source is null ? null : _store.GetDataRange(_symbol, _source);
+            var range = _source is null ? null : _store.GetDataBounds(_symbol, _source);
             var available = range is { } r
                 ? $"Dostępne dane: {Format(r.From)} – {Format(r.To)}."
                 : "Baza nie zawiera jeszcze danych tego instrumentu – wygeneruj dane testowe w ustawieniach.";

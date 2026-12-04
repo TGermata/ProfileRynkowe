@@ -496,6 +496,93 @@ public sealed partial class MarketDataStore
                 reader.GetInt64(3));
     }
 
+    /// <summary>
+    /// Zakres czasu dostępnych danych instrumentu (ticki i świece) – jak <see cref="GetDataRange"/>, ale bez liczenia
+    /// rekordów: tylko odczyty z początku i końca indeksu, więc szybko także przy milionach ticków (nawigacja symulacji).
+    /// Null, gdy w bazie nie ma żadnych danych tego instrumentu.
+    /// </summary>
+    /// <param name="source">Tylko dane z tego źródła (null = ze wszystkich).</param>
+    public (DateTimeOffset From, DateTimeOffset To)? GetDataBounds(string symbol, string? source = null)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT MIN(f), MAX(t) FROM (
+                SELECT (SELECT MIN(time) FROM ticks WHERE symbol = $s AND ($src IS NULL OR source = $src)) AS f,
+                       (SELECT MAX(time) FROM ticks WHERE symbol = $s AND ($src IS NULL OR source = $src)) AS t
+                UNION ALL
+                SELECT (SELECT MIN(time) FROM bars WHERE symbol = $s AND ($src IS NULL OR source = $src)),
+                       (SELECT MAX(time) + 60000 FROM bars WHERE symbol = $s AND ($src IS NULL OR source = $src))
+            )
+            """;
+        command.Parameters.AddWithValue("$s", symbol);
+        command.Parameters.AddWithValue("$src", (object?)source ?? DBNull.Value);
+
+        using var reader = command.ExecuteReader();
+        if (!reader.Read() || reader.IsDBNull(0))
+        {
+            return null;
+        }
+
+        return (DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(0)),
+                DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(1)));
+    }
+
+    /// <summary>
+    /// Świece 1-minutowe zbudowane z ticków z zakresu [from, to) – to samo co
+    /// <see cref="BarAggregator.ToMinuteBars"/>(<see cref="ReadTicks"/>), ale liczone na surowych liczbach z bazy:
+    /// zamiana na cenę i czas raz na minutę, a nie przy każdym ticku (szybsze ładowanie historii).
+    /// </summary>
+    /// <param name="source">Tylko dane z tego źródła (null = ze wszystkich).</param>
+    public IEnumerable<Bar> ReadTickMinuteBars(string symbol, DateTimeOffset from, DateTimeOffset to, string? source = null)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT time, price, volume FROM ticks
+            WHERE symbol = $s AND time >= $from AND time < $to AND ($src IS NULL OR source = $src)
+            ORDER BY time, rowid
+            """;
+        AddRange(command, symbol, from, to, source);
+
+        using var reader = command.ExecuteReader();
+        long minute = long.MinValue, open = 0, high = 0, low = 0, close = 0, volume = 0;
+        while (reader.Read())
+        {
+            var time = reader.GetInt64(0);
+            var price = reader.GetInt64(1);
+            var tickVolume = reader.GetInt64(2);
+            var tickMinute = time - ((time % 60_000) + 60_000) % 60_000; // w dół do pełnej minuty (UTC)
+
+            if (tickMinute == minute)
+            {
+                high = Math.Max(high, price);
+                low = Math.Min(low, price);
+                close = price;
+                volume += tickVolume;
+                continue;
+            }
+
+            if (minute != long.MinValue)
+            {
+                yield return StoredBar(minute, open, high, low, close, volume);
+            }
+
+            minute = tickMinute;
+            open = high = low = close = price;
+            volume = tickVolume;
+        }
+
+        if (minute != long.MinValue)
+        {
+            yield return StoredBar(minute, open, high, low, close, volume);
+        }
+    }
+
+    private static Bar StoredBar(long minute, long open, long high, long low, long close, long volume) =>
+        new(DateTimeOffset.FromUnixTimeMilliseconds(minute), FromStored(open), FromStored(high), FromStored(low),
+            FromStored(close), volume);
+
     /// <summary>Czy w zakresie [from, to) są jakiekolwiek dane instrumentu (ticki lub świece).</summary>
     /// <param name="source">Tylko dane z tego źródła (null = ze wszystkich).</param>
     public bool HasData(string symbol, DateTimeOffset from, DateTimeOffset to, string? source = null)

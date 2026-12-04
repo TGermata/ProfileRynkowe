@@ -1262,10 +1262,11 @@ public sealed partial class MainViewModel
     /// Zakres danych instrumentu do symulacji – tylko ze źródła, które będzie odtwarzane
     /// (<see cref="MarketDataStore.SimulationSource"/>: broker, a dane testowe tylko gdy od brokera nic nie ma).
     /// </summary>
-    private (DateTimeOffset From, DateTimeOffset To, long Ticks, long Bars)? SimDataRangeOf(string symbol)
+    /// <remarks>Bez liczenia ticków (to trwałoby długo przy dużej bazie) – wołane przy każdym kroku nawigacji.</remarks>
+    private (DateTimeOffset From, DateTimeOffset To)? SimDataRangeOf(string symbol)
     {
         var store = GetStore();
-        return store.SimulationSource(symbol) is { } source ? store.GetDataRange(symbol, source) : null;
+        return store.SimulationSource(symbol) is { } source ? store.GetDataBounds(symbol, source) : null;
     }
 
     /// <summary>

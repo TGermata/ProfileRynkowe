@@ -74,6 +74,38 @@ public sealed class StorageTests : IDisposable
     }
 
     [Fact]
+    public void Agregacja_WBazie_DajeTeSameSwieceCoZTickow()
+    {
+        // Losowe ticki przez kilkanaście minut (kilka w tej samej milisekundzie, minuty bez handlu, dwa źródła).
+        var random = new Random(7);
+        var ticks = new List<Tick>();
+        var time = T0.AddMilliseconds(-1500);
+        for (var i = 0; i < 2000; i++)
+        {
+            time = time.AddMilliseconds(random.Next(0, 4) == 0 ? 0 : random.Next(1, 1200) * (i % 500 == 0 ? 200 : 1));
+            ticks.Add(new Tick(time, 6000m + random.Next(-40, 40) * 0.25m, random.Next(1, 20)));
+        }
+
+        _store.InsertTicks("ES", ticks, MarketDataStore.SourceBroker);
+        _store.InsertTicks("ES", [new Tick(T0.AddSeconds(30), 1m, 99)], MarketDataStore.SourceTest);
+
+        var from = T0.AddMinutes(-1);
+        var to = time.AddMinutes(1);
+        foreach (var source in new string?[] { MarketDataStore.SourceBroker, null })
+        {
+            var expected = BarAggregator.ToMinuteBars(_store.ReadTicks("ES", from, to, source)).ToList();
+            var actual = _store.ReadTickMinuteBars("ES", from, to, source).ToList();
+            Assert.Equal(expected, actual);
+        }
+
+        var range = _store.GetDataRange("ES")!.Value;
+        Assert.Equal((range.From, range.To), _store.GetDataBounds("ES")!.Value);
+        Assert.Equal(_store.GetDataRange("ES", MarketDataStore.SourceTest)!.Value.From,
+            _store.GetDataBounds("ES", MarketDataStore.SourceTest)!.Value.From);
+        Assert.Null(_store.GetDataBounds("NQ"));
+    }
+
+    [Fact]
     public async Task Rejestrator_ZapisujeTickiPoZatrzymaniu()
     {
         await using (var recorder = new MarketDataRecorder(_store, "ES", MarketDataStore.SourceBroker))

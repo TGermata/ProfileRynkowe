@@ -68,7 +68,7 @@ public static class BarAggregator
             byMinute[bar.Time] = bar;
         }
 
-        foreach (var bar in ToMinuteBars(store.ReadTicks(symbol, from, to, source)))
+        foreach (var bar in store.ReadTickMinuteBars(symbol, from, to, source))
         {
             if (!byMinute.TryGetValue(bar.Time, out var stored) || TicksPreferred(bar.Volume, stored))
             {

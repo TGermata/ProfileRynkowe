@@ -59,7 +59,7 @@ public sealed class SettingsViewModel : ObservableObject
         TestDataDays = ToText(settings.TestDataDays);
         BackgroundHistoryDays = ToText(settings.BackgroundHistoryDays);
         BackgroundTickDays = ToText(settings.BackgroundTickDays);
-        RefreshDatabaseInfo();
+        _ = RefreshDatabaseInfoAsync(); // w tle – liczenie ticków nie blokuje otwarcia okna
 
         // Sesje i TPO.
         TicksPerRow = ToText(settings.TicksPerRow);
@@ -1557,8 +1557,7 @@ public sealed class SettingsViewModel : ObservableObject
         {
             var instrument = _original.Instrument;
             var count = await Task.Run(() => TestDataGenerator.Generate(_store, instrument, days));
-            RefreshDatabaseInfo();
-            DatabaseInfo += $"\nWygenerowano {count:N0} ticków testowych.";
+            await RefreshDatabaseInfoAsync($"\nWygenerowano {count:N0} ticków testowych.");
         }
         catch (Exception ex)
         {
@@ -1570,20 +1569,32 @@ public sealed class SettingsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Odświeża informację o zakresie danych instrumentu w bazie.</summary>
-    private void RefreshDatabaseInfo()
+    /// <summary>
+    /// Odświeża informację o zakresie danych instrumentu w bazie. Liczenie ticków przy dużej bazie trwa (miliony
+    /// rekordów), więc odbywa się w tle – okno ustawień otwiera się od razu.
+    /// </summary>
+    private async Task RefreshDatabaseInfoAsync(string suffix = "")
     {
         var symbol = _original.InstrumentSymbol;
-        if (_store.GetDataRange(symbol) is not { } range)
+        DatabaseInfo = $"{symbol}: sprawdzanie danych w bazie...{suffix}";
+        try
         {
-            DatabaseInfo = $"Brak danych {symbol} w bazie.";
-            return;
-        }
+            var range = await Task.Run(() => _store.GetDataRange(symbol));
+            if (range is not { } r)
+            {
+                DatabaseInfo = $"Brak danych {symbol} w bazie.{suffix}";
+                return;
+            }
 
-        var zone = _original.ExchangeTimeZone;
-        DatabaseInfo = $"{symbol}: dane od {TimeZoneInfo.ConvertTime(range.From, zone):yyyy-MM-dd HH:mm} " +
-                       $"do {TimeZoneInfo.ConvertTime(range.To, zone):yyyy-MM-dd HH:mm} " +
-                       $"({range.Ticks:N0} ticków, {range.Bars:N0} świec)";
+            var zone = _original.ExchangeTimeZone;
+            DatabaseInfo = $"{symbol}: dane od {TimeZoneInfo.ConvertTime(r.From, zone):yyyy-MM-dd HH:mm} " +
+                           $"do {TimeZoneInfo.ConvertTime(r.To, zone):yyyy-MM-dd HH:mm} " +
+                           $"({r.Ticks:N0} ticków, {r.Bars:N0} świec){suffix}";
+        }
+        catch (Exception ex)
+        {
+            DatabaseInfo = $"{symbol}: nie udało się odczytać bazy ({ex.Message}).{suffix}";
+        }
     }
 
     // --- Profil wolumenowy ---
