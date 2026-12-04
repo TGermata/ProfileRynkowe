@@ -397,6 +397,11 @@ public sealed class CandleChartControl : FrameworkElement
             ShowDateAxis ? plotBottom : null, DateAxisHeight, GridPen, TextBrush, DimTextBrush,
             (text, brush) => CreateText(text, 11, brush, UiTypeface), DisplayTimeZone);
 
+        // Wydarzenia kalendarza – najniższa warstwa (pod wolumenem, świecami i średnimi): półprzezroczyste pionowe linie
+        // przy świecach wydarzeń, opisy u góry obszaru cen.
+        var markersByBar = MarkersByBar(bars, first, last);
+        DrawEventMarkers(dc, markersByBar, plotTop, plotBottom, plotRight);
+
         // Wolumen.
         if (hasVolume)
         {
@@ -448,10 +453,6 @@ public sealed class CandleChartControl : FrameworkElement
 
         dc.Pop();
 
-        // Wydarzenia kalendarza – pionowe linie przy świecach wydarzeń, opisy u góry obszaru cen.
-        var markersByBar = MarkersByBar(bars, first, last);
-        DrawEventMarkers(dc, markersByBar, plotTop, plotBottom, plotRight);
-
         // Znacznik końca wykresu (przeciągany myszą – wolne miejsce za najnowszą świecą).
         DrawMarginMarker(dc, plotTop, plotBottom);
 
@@ -477,7 +478,7 @@ public sealed class CandleChartControl : FrameworkElement
         double PlotTop, double PlotBottom, double PriceBottom, double PlotRight);
 
     private HoverFrame? _hoverFrame;
-    private readonly DrawingVisual _hoverLayer = new();
+    private readonly OverlayVisual _hoverLayer = new();
 
     protected override int VisualChildrenCount => 1;
 
@@ -700,7 +701,34 @@ public sealed class CandleChartControl : FrameworkElement
         return text;
     }
 
-    private static readonly Brush MarkerLabelBackground = Frozen(new SolidColorBrush(Color.FromArgb(0xD8, 0x14, 0x17, 0x1C)));
+    private static readonly Brush MarkerLabelBackground = Frozen(new SolidColorBrush(Color.FromArgb(0x90, 0x14, 0x17, 0x1C)));
+
+    /// <summary>Krycie linii wydarzeń – leżą pod świecami i nie powinny ich przytłaczać.</summary>
+    private const double MarkerLineOpacity = 0.45;
+
+    private (Brush? Brush, Brush? Special, Pen? Pen, Pen? SpecialPen) _markerPens;
+
+    /// <summary>Półprzezroczyste przerywane pióra linii wydarzeń (zwykłej i szczególnie ważnej), budowane przy zmianie koloru.</summary>
+    private (Pen Pen, Pen SpecialPen) MarkerPens()
+    {
+        if (_markerPens.Pen is not { } pen || _markerPens.SpecialPen is not { } special ||
+            !ReferenceEquals(_markerPens.Brush, MarkerBrush) || !ReferenceEquals(_markerPens.Special, SpecialMarkerBrush))
+        {
+            pen = Frozen(new Pen(Translucent(MarkerBrush), 1) { DashStyle = DashStyles.Dash });
+            special = Frozen(new Pen(Translucent(SpecialMarkerBrush), 2) { DashStyle = DashStyles.Dash });
+            _markerPens = (MarkerBrush, SpecialMarkerBrush, pen, special);
+        }
+
+        return (pen, special);
+
+        static Brush Translucent(Brush brush)
+        {
+            var copy = brush.CloneCurrentValue();
+            copy.Opacity = brush.Opacity * MarkerLineOpacity;
+            copy.Freeze();
+            return copy;
+        }
+    }
 
     /// <summary>Wydarzenia przypisane do widocznych świec (indeks świecy → wydarzenia).</summary>
     private Dictionary<int, List<CandleEventMarker>> MarkersByBar(IReadOnlyList<Bar> bars, int first, int last)
@@ -737,8 +765,7 @@ public sealed class CandleChartControl : FrameworkElement
             return;
         }
 
-        var pen = new Pen(MarkerBrush, 1) { DashStyle = DashStyles.Dash };
-        var specialPen = new Pen(SpecialMarkerBrush, 2) { DashStyle = DashStyles.Dash };
+        var (pen, specialPen) = MarkerPens();
         var showLabels = _slot >= 3; // przy bardzo gęstych świecach same linie (opis – w pasku u góry po najechaniu)
         dc.PushClip(new RectangleGeometry(new Rect(0, plotTop, plotRight, Math.Max(0, plotBottom - plotTop))));
 
@@ -917,6 +944,7 @@ public sealed class CandleChartControl : FrameworkElement
     protected override void OnMouseMove(MouseEventArgs e)
     {
         var position = e.GetPosition(this);
+        var moved = _mouse != position;
         _mouse = position;
         var marginHover = _drag == DragMode.None && OverMarginGrip(position);
         var marginHoverChanged = marginHover != _marginHover;
@@ -953,7 +981,13 @@ public sealed class CandleChartControl : FrameworkElement
         }
         else if (_drag == DragMode.None && !marginHoverChanged)
         {
-            UpdateHoverLayer(); // sam ruch kursora – tylko krzyż i opis świecy
+            // Sam ruch kursora – tylko krzyż i opis świecy. Zdarzenia bez zmiany położenia (WPF wysyła je np. po
+            // przerysowaniu) niczego nie zmieniają – bez nich warstwa nie jest przerysowywana w kółko.
+            if (moved)
+            {
+                UpdateHoverLayer();
+            }
+
             return;
         }
         else if (_drag == DragMode.Axis)

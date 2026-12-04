@@ -16,9 +16,9 @@ namespace MarketProfile.App.Controls;
 /// </summary>
 public sealed partial class ProfileChartControl
 {
-    private readonly DrawingVisual _linesLayer = new();
-    private readonly DrawingVisual _hudLayer = new();
-    private readonly DrawingVisual _crosshairLayer = new();
+    private readonly OverlayVisual _linesLayer = new();
+    private readonly OverlayVisual _hudLayer = new();
+    private readonly OverlayVisual _crosshairLayer = new();
 
     /// <summary>Najnowszy profil z ostatniego przerysowania (ostatnia cena) – null, gdy brak danych.</summary>
     private ProfileSnapshot? _latest;

@@ -563,6 +563,9 @@ public sealed partial class ProfileChartControl : FrameworkElement
         // 2. Rysowanie widocznych kolumn.
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, Math.Max(0, chartRight), ActualHeight)));
 
+        // Zbliżające się wydarzenia – najniższa warstwa: pod literami profili (także w rozbitym widoku).
+        DrawUpcomingEventBand(dc, layout, chartRight);
+
         var latestDayStart = LatestDayStart();
         foreach (var column in layout)
         {
@@ -581,13 +584,12 @@ public sealed partial class ProfileChartControl : FrameworkElement
 
             _columns.Add(new ColumnLayout(profile, column.View.IsExpanded, column.X, column.Width, column.X + OpenSpace + IbBarWidth + IbGap));
             DrawPastEventBands(dc, column, column.X + OpenSpace + IbBarWidth + IbGap); // pod literami
+            DrawDayEventLabels(dc, column); // wydarzenia całodniowe – pod nagłówkiem, pod literami
             DrawProfile(dc, column.View, column.X, column.Width, LetterColumns(column.View) * _letterPx,
                 isLatest: ReferenceEquals(profile, latest));
             DrawProfileNotes(dc, profile, column.X, column.Width, latestDayStart);
-            DrawDayEventLabels(dc, column); // wydarzenia całodniowe – nad literami, pod nagłówkiem
         }
 
-        DrawUpcomingEventBand(dc, layout, chartRight);
         dc.Pop();
 
         DrawPriceAxis(dc, chartRight, latest);
