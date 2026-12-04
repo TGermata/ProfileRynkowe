@@ -152,6 +152,12 @@ public sealed class ProfileStatsTests
 
             store.SaveProfileStats("ES", [stats]);
             store.SaveProfileStats("ES", [stats with { Close = 104.25m }]); // zastąpienie, nie duplikat
+
+            // Ta sama sesja z innym początkiem (zmiana godzin sesji) – stary wiersz zastąpiony, a nie zostawiony obok.
+            store.SaveProfileStats("ES", [stats with { SessionStart = stats.SessionStart.AddHours(-1), Close = 99m }]);
+            Assert.Equal(99m, Assert.Single(store.ReadProfileStats("ES")).Close);
+            store.SaveProfileStats("ES", [stats with { Close = 104.25m }]);
+
             var read = Assert.Single(store.ReadProfileStats("ES"));
 
             Assert.Equal(104.25m, read.Close);

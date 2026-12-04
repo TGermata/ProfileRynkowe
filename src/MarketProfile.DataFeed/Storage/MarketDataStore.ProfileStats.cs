@@ -108,6 +108,18 @@ public sealed partial class MarketDataStore
         {
             Execute(connection, $"UPDATE profile_stats SET open_vs_overnight = '{newValue}' WHERE open_vs_overnight = '{oldValue}'");
         }
+
+        // 5. Ta sama sesja tego samego dnia zapisana z innym początkiem (po zmianie godzin sesji albo strefy czasowej
+        //    klucz session_start jest inny, więc stary wiersz zostawał obok nowego) – zostaje najnowszy zapis.
+        if (Find("updated_at") is not null)
+        {
+            Execute(connection, """
+                DELETE FROM profile_stats AS d WHERE EXISTS (
+                    SELECT 1 FROM profile_stats AS n
+                    WHERE n.symbol = d.symbol AND n.session = d.session AND n.trading_date = d.trading_date
+                      AND (n.updated_at > d.updated_at OR (n.updated_at = d.updated_at AND n.rowid > d.rowid)))
+                """);
+        }
     }
 
     private static List<string> ExistingProfileStatsColumns(SqliteConnection connection)
@@ -196,6 +208,15 @@ public sealed partial class MarketDataStore
         var parameters = names.ToDictionary(n => n, n => command.Parameters.Add("$" + n, SqliteType.Text));
         var now = DateTimeOffset.UtcNow.ToString("o", CultureInfo.InvariantCulture);
 
+        // Wiersz tej samej sesji i dnia z innym początkiem (np. po zmianie godzin sesji) jest zastępowany, a nie dublowany.
+        using var replaced = connection.CreateCommand();
+        replaced.CommandText = """
+            DELETE FROM profile_stats
+            WHERE symbol = $symbol AND session = $session AND trading_date = $trading_date AND session_start <> $session_start
+            """;
+        var replacedParameters = new[] { "symbol", "session", "trading_date", "session_start" }
+            .ToDictionary(n => n, n => replaced.Parameters.Add("$" + n, SqliteType.Text));
+
         foreach (var s in stats)
         {
             void Set(string name, object? value) => parameters[name].Value = value ?? DBNull.Value;
@@ -272,6 +293,13 @@ public sealed partial class MarketDataStore
             Set("PBL", (double?)s.PullbackLow);
             Set("PBH", (double?)s.PullbackHigh);
             Set("PB_letter", s.PullbackLetter?.ToString());
+
+            foreach (var (name, parameter) in replacedParameters)
+            {
+                parameter.Value = parameters[name].Value;
+            }
+
+            replaced.ExecuteNonQuery();
             command.ExecuteNonQuery();
         }
 
