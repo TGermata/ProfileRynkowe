@@ -129,6 +129,7 @@ public sealed partial class MainViewModel
         {
             if (SetProperty(ref _calendarRangeIndex, value))
             {
+                _calendarKeptIds.Clear();
                 RebuildCalendarRows();
             }
         }
@@ -141,6 +142,7 @@ public sealed partial class MainViewModel
         {
             if (SetProperty(ref _calendarCategoryIndex, value))
             {
+                _calendarKeptIds.Clear();
                 RebuildCalendarRows();
             }
         }
@@ -153,6 +155,7 @@ public sealed partial class MainViewModel
         {
             if (SetProperty(ref _calendarMinImportance, value))
             {
+                _calendarKeptIds.Clear();
                 RebuildCalendarRows();
             }
         }
@@ -165,6 +168,7 @@ public sealed partial class MainViewModel
         {
             if (SetProperty(ref _calendarShowHidden, value))
             {
+                _calendarKeptIds.Clear();
                 RebuildCalendarRows();
             }
         }
@@ -277,8 +281,15 @@ public sealed partial class MainViewModel
     /// <summary>Pole „★★★★” jednego wiersza – zapis od razu.</summary>
     private void OnRowSpecialChanged(CalendarRow row, bool value) => RunSafely(SetSpecialAsync(row.Event, value), "Kalendarz");
 
+    /// <summary>
+    /// Wydarzenia, którym użytkownik zmienił ★★★★ – zostają na liście także spoza zakresu (po odznaczeniu nie znikają),
+    /// do zmiany filtrów listy.
+    /// </summary>
+    private readonly HashSet<string> _calendarKeptIds = [];
+
     private async Task SetSpecialAsync(MarketEvent e, bool value)
     {
+        _calendarKeptIds.Add(e.Id);
         var store = GetCalendarStore();
         await Task.Run(() => store.SetSpecial([e.Id], value));
         Hint(value ? $"„{e.Title}” – szczególnie ważne ★★★★" : $"„{e.Title}” – zdjęto ★★★★");
@@ -333,6 +344,7 @@ public sealed partial class MainViewModel
         {
             // Wydarzenie ze źródła: waga 1–3 pochodzi ze źródła – użytkownik może tylko dodać / zdjąć ★★★★.
             var special = EditImportance >= MarketEvent.SpecialImportance;
+            _calendarKeptIds.Add(source.Event.Id);
             await Task.Run(() => store.SetUserFields(source.Event.Id, EditHidden, EditNotes.Trim(), special));
             Hint(EditHidden ? "Wydarzenie ukryte"
                 : special ? "Zapisano – wydarzenie szczególnie ważne ★★★★"
@@ -543,7 +555,8 @@ public sealed partial class MainViewModel
         var selectedId = _selectedCalendarRow?.Event.Id;
         var rows = _calendarEvents
             // ★★★★ – zawsze na liście (także minione / spoza zakresu): są na wykresach, więc musi się dać je odznaczyć.
-            .Where(e => (e.Start >= from && e.Start < to) || e.IsSpecial)
+            // Właśnie odznaczone zostają na liście do zmiany filtrów.
+            .Where(e => (e.Start >= from && e.Start < to) || e.IsSpecial || _calendarKeptIds.Contains(e.Id))
             .Where(e => category is null || e.Category == category)
             .Where(e => e.Importance >= _calendarMinImportance)
             .Where(e => _calendarShowHidden || !e.Hidden)
