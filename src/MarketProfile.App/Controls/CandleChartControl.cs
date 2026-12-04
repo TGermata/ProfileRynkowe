@@ -235,6 +235,7 @@ public sealed class CandleChartControl : FrameworkElement
     {
         Focusable = true;
         ClipToBounds = true;
+        AddVisualChild(_hoverLayer); // bez tego zmiany warstwy kursora nie trafiają na ekran do pełnego przerysowania
     }
 
     /// <summary>Najnowsze świece przy prawej krawędzi, domyślna szerokość świec i automatyczna skala pionowa.</summary>
