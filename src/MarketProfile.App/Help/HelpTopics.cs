@@ -309,5 +309,19 @@ public static class HelpTopics
             "Aplikacja nie przypisuje typu dnia wprost – pomagają w tym: Kształt (D, B, Trend), Wybicie z IB (w jedną / obie strony), " +
             "Szer. IB, Trend (interwałowanie) i Ogony / poor.",
             "shape, IB_ext, IB_width, is_trend_day"),
+
+        // ---------------------------------------------------------------- Oczekiwany ruch dzienny (VIX/16)
+        new(GroupBasics, "VIX/16", "Expected daily move (VIX / 16)", "Oczekiwany ruch dzienny (VIX / 16)",
+            "VIX is the market's expected annualised volatility of the S&P 500 for the next 30 days. Dividing it by 16 " +
+            "(≈ √252 trading days) gives the expected one-standard-deviation daily move in percent: VIX 16 → about 1 % a day. " +
+            "Roughly two days out of three should stay within this range.",
+            "VIX to oczekiwana przez rynek roczna zmienność S&P 500 w ciągu 30 dni. Podzielony przez 16 (≈ √252 dni sesyjnych) " +
+            "daje oczekiwany dzienny ruch (1σ) w procentach: VIX 16 → ok. 1 % dziennie. Mniej więcej dwa dni na trzy mieszczą się " +
+            "w tym zakresie.",
+            "Na wykresie TPO pionowy, przezroczysty pasek o wysokości jednego ruchu: cena × VIX/16 / 100 w punktach instrumentu; " +
+            "obok opis VIX → % = punkty i zakres cen paska. Pasek przeciągasz myszą (w pionie i poziomie) i przykładasz do dowolnej " +
+            "ceny, np. do minimum dnia; 2× klik na pasku – powrót na bieżącą cenę. Położenie jest zapamiętywane. VIX na żywo z IB " +
+            "(osobne połączenie, Client ID główny + 9); bez notowań – ostatnie zamknięcie świecy VIX z bazy (w symulacji – " +
+            "z czasu symulacji). Włączenie, kolor, szerokość i krycie: Ustawienia → Profile → Linie i znaczniki."),
     ];
 }

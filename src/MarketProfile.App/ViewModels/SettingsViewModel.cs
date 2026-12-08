@@ -101,6 +101,7 @@ public sealed class SettingsViewModel : ObservableObject
 
         // Linia HalfBack (połowa wysokości profilu).
         LoadHalfBack(settings.HalfBack);
+        LoadVixRange(settings.VixRange);
         LoadProfileLines(settings.ProfileLevelLines);
         LoadHighlight(settings.SelectedProfileHighlight);
 
@@ -827,6 +828,20 @@ public sealed class SettingsViewModel : ObservableObject
     {
         HighlightColor = highlight.Color;
         HighlightOpacity = ToText(highlight.Opacity);
+    }
+
+    // --- Pasek oczekiwanego ruchu VIX/16 ---
+    public bool VixRangeEnabled { get; set; }
+    public string VixRangeColor { get; set; } = string.Empty;
+    public string VixRangeWidth { get; set; } = string.Empty;
+    public string VixRangeOpacity { get; set; } = string.Empty;
+
+    private void LoadVixRange(VixRangeStyle vix)
+    {
+        VixRangeEnabled = vix.Enabled;
+        VixRangeColor = vix.Color;
+        VixRangeWidth = ToText(vix.Width);
+        VixRangeOpacity = ToText(vix.Opacity);
     }
 
     private void LoadHalfBack(HalfBackStyle halfBack)
@@ -1941,6 +1956,21 @@ public sealed class SettingsViewModel : ObservableObject
             return Fail("HalfBack: krycie podaj w procentach od 5 do 100.");
         }
 
+        if (!ColorUtil.TryParse(VixRangeColor, out _))
+        {
+            return Fail("Pasek VIX/16: kolor podaj w formacie #RRGGBB.");
+        }
+
+        if (!TryParseInt(VixRangeWidth, 4, 60, out var vixRangeWidth))
+        {
+            return Fail("Pasek VIX/16: szerokość podaj w pikselach od 4 do 60.");
+        }
+
+        if (!TryParseInt(VixRangeOpacity, 5, 100, out var vixRangeOpacity))
+        {
+            return Fail("Pasek VIX/16: krycie podaj w procentach od 5 do 100.");
+        }
+
         if (!TryParseInt(InitialBalancePeriods, 1, 20, out var ibPeriods))
         {
             return Fail("Initial Balance: podaj liczbę okresów TPO od 1 do 20.");
@@ -2174,6 +2204,13 @@ public sealed class SettingsViewModel : ObservableObject
                 Thickness = halfBackThickness,
                 Opacity = halfBackOpacity,
             },
+            VixRange = _original.VixRange with   // położenie paska (przeciąganie) zostaje
+            {
+                Enabled = VixRangeEnabled,
+                Color = VixRangeColor.Trim().ToUpperInvariant(),
+                Width = vixRangeWidth,
+                Opacity = vixRangeOpacity,
+            },
             ProfileLevelLines = new ProfileLevelLinesStyle
             {
                 Color = ProfileLinesColor.Trim().ToUpperInvariant(),
@@ -2239,6 +2276,7 @@ public sealed class SettingsViewModel : ObservableObject
         MidlineThickness = ToText(midline.Thickness);
         MidlineOpacity = ToText(midline.Opacity);
         LoadHalfBack(new HalfBackStyle());
+        LoadVixRange(new VixRangeStyle());
         LoadProfileLines(new ProfileLevelLinesStyle());
         LoadHighlight(new ProfileHighlightStyle());
         LoadTimer(new PeriodTimerStyle());

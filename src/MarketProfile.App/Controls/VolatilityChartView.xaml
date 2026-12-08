@@ -6,11 +6,39 @@
              xmlns:settings="clr-namespace:MarketProfile.App.Settings"
              x:Name="Root">
 
-    <!-- Wykres zakładki „Zmienność” (DataContext = VolatilityChartViewModel): pasek (tytuł, 30 min, %, zakres, serie,
+    <!-- Wykres zakładki „Analizy” (DataContext = VolatilityChartViewModel): pasek (tytuł, 30 min, %, zakres, serie,
          okno na cały ekran, usunięcie), wykres liniowy z kropkami i panel wybranego punktu z notatką.
          Ten sam widok jest w polu siatki i w oknie na cały ekran (VolatilityChartWindow). -->
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <controls:PercentToOpacityConverter x:Key="PercentToOpacity" />
+        <controls:LineStyleDashesConverter x:Key="LineStyleDashes" />
+        <controls:LineStyleNameConverter x:Key="LineStyleName" />
+        <controls:EqualsConverter x:Key="EqualsConverter" />
+        <controls:InverseBoolConverter x:Key="InverseBool" />
+        <!-- Ciemny przycisk opcji w panelu linii; Tag = True – opcja bieżąca (wyróżniona). -->
+        <Style x:Key="LineOptionButton" TargetType="Button">
+            <Setter Property="Foreground" Value="#E6E9ED" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Box" Background="#262B33" BorderBrush="#3A4250" BorderThickness="1" CornerRadius="3" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#7A95B8" />
+                            </Trigger>
+                            <Trigger Property="Tag" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="#3A4F6B" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#5A7598" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="BarToggle" TargetType="ToggleButton">
             <Setter Property="Foreground" Value="#C8CDD4" />
             <Setter Property="FontSize" Value="13" />
@@ -65,6 +93,9 @@
                 <Button DockPanel.Dock="Right" Content="⛶" Style="{StaticResource IconButton}" FontSize="14" Click="OnFullScreenClick"
                         ToolTip="Otwórz wykres w osobnym oknie na cały ekran (Esc zamyka)"
                         Visibility="{Binding ShowGridButtons, ElementName=Root, Converter={StaticResource BoolToVisibility}}" />
+                <TextBlock DockPanel.Dock="Right" Text="?" Foreground="#808894" FontWeight="SemiBold" FontSize="13" Margin="4,0,4,0"
+                           VerticalAlignment="Center" Cursor="Help" ToolTipService.ShowDuration="60000"
+                           ToolTip="Prawy przycisk – menu: linia pionowa, linia pozioma, punkt; edycja, kopia, usunięcie.&#x0a;Przeciągnij linię – przesuń; Ctrl + przeciągnij linię – kopia (oryginał zostaje).&#x0a;Shift+klik – linia pionowa; Ctrl+klik przy serii – punkt (kropka); klik na linii albo kropce – jej wygląd i notatka.&#x0a;Kółko myszy – przybliżenie czasu, przeciągnięcie tła – przesuwanie, 2× klik – cały zakres.&#x0a;Kółko nad osią Y – skala Y panelu; „A” na osi albo 2× klik na osi – skala automatyczna." />
                 <TextBlock DockPanel.Dock="Left" Text="⠿" Foreground="#808894" FontSize="15" Margin="2,0,6,0" VerticalAlignment="Center"
                            Cursor="SizeAll" ToolTip="Przeciągnij, żeby przenieść wykres na inne pole (zajęte – wykresy zamienią się miejscami)"
                            Visibility="{Binding ShowGridButtons, ElementName=Root, Converter={StaticResource BoolToVisibility}}"
@@ -78,7 +109,9 @@
                     <ToggleButton Content="%" Style="{StaticResource BarToggle}" IsChecked="{Binding IsNormalized}"
                                   ToolTip="Włączone – serie znormalizowane: % zmiany od pierwszego widocznego punktu (porównanie serii o różnej skali).&#x0a;Wyłączone – wspólna oś wartości." />
                     <ComboBox ItemsSource="{x:Static vm:VolatilityChartViewModel.RangeOptions}" DisplayMemberPath="Value" SelectedValuePath="Key"
-                              SelectedValue="{Binding SelectedRange}" Width="78" Height="24" Margin="0,0,8,0" ToolTip="Zakres czasu (od najnowszego punktu wstecz)" />
+                              SelectedValue="{Binding SelectedRange}" Width="78" Height="24" Margin="0,0,4,0" ToolTip="Zakres czasu (od najnowszego punktu wstecz)" />
+                    <ToggleButton Content="▤ Podwykres" Style="{StaticResource BarToggle}" IsChecked="{Binding ShowSubChart}" Margin="0,0,4,0"
+                                  ToolTip="Podwykres pod wykresem ze wskaźnikami (RSI, średnie, z-score, percentyl, ROC, formuły i spready).&#x0a;Kursor, zoom i przesuwanie są wspólne; granicę paneli można przeciągać." />
                     <ItemsControl ItemsSource="{Binding Series}" ItemsPanel="{StaticResource Wrap}">
                         <ItemsControl.ItemTemplate>
                             <DataTemplate DataType="{x:Type vm:VolatilitySeriesItem}">
@@ -111,11 +144,84 @@
             </DockPanel>
         </Border>
 
+        <!-- Drugi wiersz paska (gdy podwykres włączony): wskaźniki, dodawanie wskaźnika, poziomy odniesienia. -->
+        <Border DockPanel.Dock="Top" Background="#1A1E24" BorderBrush="#2C313A" BorderThickness="0,0,0,1" Padding="4,2"
+                AllowDrop="True" DragEnter="OnSubBarDragOver" DragOver="OnSubBarDragOver" Drop="OnSubBarDrop"
+                Visibility="{Binding ShowSubChart, Converter={StaticResource BoolToVisibility}}">
+            <WrapPanel VerticalAlignment="Center">
+                <TextBlock Text="Podwykres:" Foreground="#808894" VerticalAlignment="Center" Margin="2,0,6,0" />
+                <ItemsControl ItemsSource="{Binding Indicators}" ItemsPanel="{StaticResource Wrap}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type vm:VolatilityIndicatorItem}">
+                            <Border Background="#262B33" BorderBrush="#3A4250" BorderThickness="1" CornerRadius="10" Padding="4,1,2,1" Margin="0,1,4,1">
+                                <StackPanel Orientation="Horizontal">
+                                    <ToggleButton x:Name="ColorButton" Width="12" Height="12" Background="{Binding Brush}" Cursor="Hand"
+                                                  VerticalAlignment="Center" ToolTip="Kolor linii wskaźnika">
+                                        <ToggleButton.Template>
+                                            <ControlTemplate TargetType="ToggleButton">
+                                                <Ellipse Fill="{TemplateBinding Background}" />
+                                            </ControlTemplate>
+                                        </ToggleButton.Template>
+                                    </ToggleButton>
+                                    <Popup IsOpen="{Binding IsChecked, ElementName=ColorButton, Mode=TwoWay}" PlacementTarget="{Binding ElementName=ColorButton}"
+                                           StaysOpen="False">
+                                        <Border Background="#1E2229" BorderBrush="#3A4250" BorderThickness="1" Padding="4">
+                                            <ItemsControl ItemsSource="{x:Static vm:VolatilitySeriesItem.Palette}" Width="130"
+                                                          ItemsPanel="{StaticResource Wrap}" ItemTemplate="{StaticResource PaletteItem}" />
+                                        </Border>
+                                    </Popup>
+                                    <TextBlock Text="{Binding Label}" Foreground="{Binding Brush}" Margin="5,0,2,0" VerticalAlignment="Center" />
+                                    <Button Content="✕" Width="16" Height="16" FontSize="9" Background="Transparent" BorderThickness="0"
+                                            Foreground="#808894" Cursor="Hand" ToolTip="Usuń wskaźnik" Command="{Binding RemoveCommand}" />
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <Button x:Name="AddIndicatorButton" Content="＋ Wskaźnik" Padding="8,1" Height="22" Margin="0,0,10,0"
+                        Click="OnAddIndicatorClick" ToolTip="Dodaj wskaźnik na podwykres (albo przeciągnij serię z listy po lewej na podwykres)" />
+                <Popup x:Name="IndicatorPopup" PlacementTarget="{Binding ElementName=AddIndicatorButton}" StaysOpen="False">
+                    <Border Background="#1E2229" BorderBrush="#5A7598" BorderThickness="1" Padding="8" Width="290">
+                        <StackPanel>
+                            <TextBlock Text="Rodzaj" Foreground="#808894" />
+                            <ComboBox ItemsSource="{x:Static vm:VolatilityChartViewModel.IndicatorKinds}" DisplayMemberPath="Value" SelectedValuePath="Key"
+                                      SelectedValue="{Binding NewIndicatorKind}" Margin="0,2,0,6" />
+                            <TextBlock Text="Seria albo formuła (np. VIX, VIX/VIX3M, VIX3M-VIX)" Foreground="#808894" />
+                            <ComboBox ItemsSource="{Binding ExpressionOptions}" IsEditable="True" Text="{Binding NewIndicatorExpression, UpdateSourceTrigger=PropertyChanged}"
+                                      Margin="0,2,0,6" />
+                            <DockPanel Margin="0,0,0,6">
+                                <TextBlock Text="Okres (N):" Foreground="#808894" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                <TextBox Text="{Binding NewIndicatorPeriod, UpdateSourceTrigger=PropertyChanged}" Width="50" IsEnabled="{Binding NewIndicatorHasPeriod}"
+                                         HorizontalAlignment="Left" />
+                            </DockPanel>
+                            <CheckBox Content="Obszar od zera (zielony powyżej, czerwony poniżej) – np. spread" IsChecked="{Binding NewIndicatorArea}"
+                                      Foreground="#C8CDD4" Margin="0,0,0,6" />
+                            <TextBlock Text="{Binding NewIndicatorError}" Foreground="#E57373" TextWrapping="Wrap" />
+                            <Button Content="Dodaj" HorizontalAlignment="Right" Padding="14,2" Margin="0,4,0,0" IsDefault="True" Click="OnIndicatorPopupAddClick" />
+                        </StackPanel>
+                    </Border>
+                </Popup>
+                <ToggleButton Content="%" Style="{StaticResource BarToggle}" IsChecked="{Binding IsSubNormalized}" Margin="0,0,10,0"
+                              ToolTip="Podwykres w % zmiany od pierwszego widocznego punktu (porównanie wskaźników); poziom odniesienia – 0" />
+                <TextBlock Text="Poziomy:" Foreground="#808894" VerticalAlignment="Center" Margin="0,0,4,0" />
+                <TextBox IsEnabled="{Binding IsSubNormalized, Converter={StaticResource InverseBool}}" Text="{Binding SubLevelsText, UpdateSourceTrigger=LostFocus}" Width="90" Height="22" VerticalContentAlignment="Center"
+                         Background="#14171C" Foreground="#E6E9ED" CaretBrush="#E6E9ED" BorderBrush="#3A4250" KeyDown="OnLevelsKeyDown"
+                         ToolTip="Poziomy odniesienia na podwykresie (linie przerywane), rozdzielone średnikiem, np. 30; 70 albo 0; 2; -2. Enter – zastosuj." />
+            </WrapPanel>
+        </Border>
+
         <Grid>
-            <controls:SeriesChartControl Lines="{Binding Lines}" Interval="{Binding Interval}" Normalized="{Binding IsNormalized}"
+            <controls:SeriesChartControl x:Name="Chart" AllowDrop="True" DragEnter="OnChartDragOver" DragOver="OnChartDragOver"
+                                         DragLeave="OnChartDragLeave" Drop="OnChartDrop"
+                                         Lines="{Binding Lines}" Interval="{Binding Interval}" Normalized="{Binding IsNormalized}"
                                          EmptyText="{Binding EmptyText}" Markers="{Binding MarkerViews}" SelectedMarkerId="{Binding SelectedMarkerId, Mode=OneWay}"
                                          MarkerAddRequested="OnMarkerAddRequested" MarkerSelected="OnMarkerSelected"
-                                         ToolTip="Kółko myszy – przybliżenie, przeciągnięcie – przesuwanie, 2× klik – cały zakres.&#x0a;Ctrl+klik przy linii – nowy punkt (kropka); klik na kropce – jej notatka." />
+                                         SubLines="{Binding SubLines}" SubLevels="{Binding SubLevels}" ShowSubChart="{Binding ShowSubChart}" SubNormalized="{Binding IsSubNormalized}"
+                                         SubHeightPercent="{Binding SubHeightPercent, Mode=TwoWay}"
+                                         TimeLines="{Binding TimeLineViews}" SelectedTimeLineId="{Binding SelectedTimeLineId, Mode=OneWay}"
+                                         PriceLines="{Binding PriceLineViews}" SelectedPriceLineId="{Binding SelectedPriceLineId, Mode=OneWay}"
+                                         TimeLineAddRequested="OnTimeLineAddRequested" PriceLineAddRequested="OnPriceLineAddRequested"
+                                         LineSelected="OnLineSelected" LineChanged="OnLineChanged" DeleteRequested="OnDeleteRequested" />
 
             <!-- Panel wybranego punktu: notatka, kolor, wielkość, usunięcie (widoczny tylko po wybraniu kropki). -->
             <Border DataContext="{Binding SelectedMarker}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,28,72,0" Width="250"
@@ -141,6 +247,82 @@
                         <Button Content="●" Width="28" Margin="0,0,3,0" Command="{Binding SetSizeCommand}" CommandParameter="{x:Static settings:VolatilityMarkerSize.Medium}" ToolTip="Średnia" />
                         <Button Content="⬤" Width="28" HorizontalAlignment="Left" Command="{Binding SetSizeCommand}" CommandParameter="{x:Static settings:VolatilityMarkerSize.Large}" ToolTip="Duża" />
                     </DockPanel>
+                </StackPanel>
+            </Border>
+
+            <!-- Panel wybranej linii (pionowej albo poziomej): notatka, kolor, grubość, rodzaj, krycie, usunięcie. -->
+            <Border DataContext="{Binding SelectedLine}" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,28,72,0" Width="260"
+                    Background="#E61E2229" BorderBrush="#5A7598" BorderThickness="1" CornerRadius="4" Padding="8"
+                    Visibility="{Binding DataContext.HasSelectedLine, ElementName=Root, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="✕" Style="{StaticResource IconButton}" ToolTip="Zamknij (linia zostaje)"
+                                Command="{Binding DataContext.ClearSelectionCommand, ElementName=Root}" />
+                        <Rectangle Width="3" Height="14" Fill="{Binding Brush}" Opacity="{Binding Opacity, Converter={StaticResource PercentToOpacity}}"
+                                   Margin="0,0,8,0" VerticalAlignment="Center" />
+                        <TextBlock Text="{Binding Header}" Foreground="#E6E9ED" FontWeight="SemiBold" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                    <TextBox Text="{Binding Note, UpdateSourceTrigger=PropertyChanged}" Margin="0,6,0,0" MinHeight="50" MaxHeight="200"
+                             AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+                             Background="#14171C" Foreground="#E6E9ED" CaretBrush="#E6E9ED" BorderBrush="#3A4250" KeyDown="OnNoteKeyDown"
+                             ToolTip="Notatka linii – widoczna po kliknięciu linii. Zapisuje się sama." />
+                    <ItemsControl ItemsSource="{x:Static vm:VolatilitySeriesItem.Palette}" Margin="0,6,0,0" ItemsPanel="{StaticResource Wrap}"
+                                  ItemTemplate="{StaticResource PaletteItem}" />
+                    <DockPanel Margin="0,6,0,0">
+                        <TextBlock Text="Grubość:" Foreground="#808894" VerticalAlignment="Center" Width="52" />
+                        <ItemsControl ItemsSource="{x:Static vm:VolatilityChartViewModel.LineThicknesses}" ItemsPanel="{StaticResource Wrap}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource LineOptionButton}" Width="34" Height="24" Margin="0,0,3,0"
+                                            Command="{Binding DataContext.SetThicknessCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding}" ToolTip="{Binding StringFormat={}{0} px}">
+                                        <Button.Tag>
+                                            <MultiBinding Converter="{StaticResource EqualsConverter}">
+                                                <Binding />
+                                                <Binding Path="DataContext.Thickness" RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
+                                            </MultiBinding>
+                                        </Button.Tag>
+                                        <Rectangle Width="20" Height="{Binding}"
+                                                   Fill="{Binding DataContext.Brush, RelativeSource={RelativeSource AncestorType=ItemsControl}}" />
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DockPanel>
+                    <DockPanel Margin="0,4,0,0">
+                        <TextBlock Text="Rodzaj:" Foreground="#808894" VerticalAlignment="Center" Width="52" />
+                        <ItemsControl ItemsSource="{x:Static vm:VolatilityChartViewModel.LineStyles}" ItemsPanel="{StaticResource Wrap}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource LineOptionButton}" Width="42" Height="24" Margin="0,0,3,0"
+                                            Command="{Binding DataContext.SetStyleCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                            CommandParameter="{Binding}" ToolTip="{Binding Converter={StaticResource LineStyleName}}">
+                                        <Button.Tag>
+                                            <MultiBinding Converter="{StaticResource EqualsConverter}">
+                                                <Binding />
+                                                <Binding Path="DataContext.Style" RelativeSource="{RelativeSource AncestorType=ItemsControl}" />
+                                            </MultiBinding>
+                                        </Button.Tag>
+                                        <Line X1="0" X2="30" Y1="0" Y2="0" StrokeThickness="2"
+                                              Stroke="{Binding DataContext.Brush, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                              StrokeDashArray="{Binding Converter={StaticResource LineStyleDashes}}" />
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DockPanel>
+                    <DockPanel Margin="0,4,0,0">
+                        <TextBlock Text="Krycie:" Foreground="#808894" VerticalAlignment="Center" Width="52" />
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding OpacityText}" Foreground="#C8CDD4" Width="40" TextAlignment="Right" VerticalAlignment="Center" />
+                        <Border DockPanel.Dock="Right" Width="26" Height="12" Margin="6,0,0,0" Background="#14171C" BorderBrush="#3A4250" BorderThickness="1"
+                                VerticalAlignment="Center" ToolTip="Podgląd koloru z kryciem">
+                            <Rectangle Fill="{Binding Brush}" Opacity="{Binding Opacity, Converter={StaticResource PercentToOpacity}}" />
+                        </Border>
+                        <Slider Minimum="10" Maximum="100" SmallChange="5" LargeChange="10" TickFrequency="5" IsSnapToTickEnabled="True"
+                                Value="{Binding Opacity}" VerticalAlignment="Center" ToolTip="Przezroczystość linii (100 % – pełny kolor)" />
+                    </DockPanel>
+                    <Button Content="Usuń linię" Style="{StaticResource LineOptionButton}" HorizontalAlignment="Right" Padding="10,3" Margin="0,6,0,0"
+                            Command="{Binding DeleteCommand}" />
                 </StackPanel>
             </Border>
         </Grid>

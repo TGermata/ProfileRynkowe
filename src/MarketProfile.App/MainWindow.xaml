@@ -532,6 +532,8 @@
                                                   TempoActive="{Binding TempoActive}"
                                                   SimulationMenu="{Binding IsSimulationMode}"
                                                   TempoStateText="{Binding TempoStateLabel}"
+                                                  VixRange="{Binding VixRangeStyle}" VixValue="{Binding VixValue}" VixSourceText="{Binding VixSourceText}"
+                                                  VixRangePrice="{Binding VixRangePrice}"
                                                   CrosshairEnabled="{Binding ShowCrosshair}"
                                                   ProfileNotes="{Binding ProfileStatsList}" NotesStyle="{Binding NotesStyle}"
                                                   ProfilesToFit="{Binding ProfilesOnScreen}" />
@@ -544,6 +546,8 @@
                                 <WrapPanel Orientation="Horizontal">
                                     <ToggleButton Content="✛ Kursor" IsChecked="{Binding ShowCrosshair}" Style="{StaticResource ToolToggle}"
                                                   ToolTip="Kursor z liniami: cena na osi cen, profil i słupek TPO (litera, godziny) na dole wykresu (klawisz C)" />
+                                    <ToggleButton Content="▮ VIX/16" IsChecked="{Binding ShowVixRange}" Style="{StaticResource ToolToggle}"
+                                                  ToolTip="Pasek oczekiwanego ruchu dziennego VIX/16 – przeciągaj myszą; 2× klik – na bieżącą cenę. Wygląd: Ustawienia → Profile → Linie i znaczniki" />
                                 </WrapPanel>
                             </controls:FloatingToolPanel.Tools>
                         </controls:FloatingToolPanel>
@@ -1242,9 +1246,9 @@
                 </DockPanel>
             </TabItem>
 
-            <!-- Zmienność: siatka wykresów (domyślnie 2×2) z serii indeksów SPX / VIX / VVIX / VIX9D / VIX3M / VIX6M (tabele *_bars)
+            <!-- Analizy: siatka wykresów (domyślnie 2×2) z serii indeksów SPX / VIX / VVIX / VIX9D / VIX3M / VIX6M / SKEW (tabele *_bars)
                  i formuł (np. VIX/VIX3M). Wykresy, serie i formuły przeciąga się z panelu po lewej na pola siatki. -->
-            <TabItem x:Name="VolatilityTabItem" Header="Zmienność" Tag="volatility">
+            <TabItem x:Name="VolatilityTabItem" Header="Analizy" Tag="volatility">
                 <DockPanel>
                     <Border DockPanel.Dock="Left" Width="230" Background="#1E2229" BorderBrush="#2C313A" BorderThickness="0,0,1,0" Padding="8">
                         <DockPanel>
@@ -1302,14 +1306,11 @@
                         </DockPanel>
                     </Border>
 
-                    <ItemsControl ItemsSource="{Binding VolatilityCells}" Background="#101318">
-                        <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate>
-                                <UniformGrid Rows="{Binding VolatilityRows}" Columns="{Binding VolatilityColumns}" />
-                            </ItemsPanelTemplate>
-                        </ItemsControl.ItemsPanel>
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate DataType="{x:Type vm:VolatilityCellViewModel}">
+                    <!-- Siatka wykresów: wiersze i kolumny z uchwytami (GridSplitter) budowane w MainWindow.Volatility.cs (RebuildVolGrid);
+                         wielkości pól zapisywane z układem. -->
+                    <Grid x:Name="VolGrid" Background="#101318">
+                        <Grid.Resources>
+                            <DataTemplate x:Key="VolCellTemplate" DataType="{x:Type vm:VolatilityCellViewModel}">
                                 <Border Margin="3" AllowDrop="True" Background="#14171C" CornerRadius="2"
                                         DragEnter="OnVolCellDragOver" DragOver="OnVolCellDragOver" DragLeave="OnVolCellDragLeave" Drop="OnVolCellDrop">
                                     <Border.Style>
@@ -1357,8 +1358,8 @@
                                     </Grid>
                                 </Border>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                        </Grid.Resources>
+                    </Grid>
                 </DockPanel>
             </TabItem>
         </TabControl>

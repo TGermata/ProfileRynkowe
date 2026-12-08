@@ -282,6 +282,7 @@ public sealed record Instrument
         new(CboeIndex("VIX9D", "CBOE S&P 500 9-Day Volatility Index", 17m), Intraday: false),
         new(CboeIndex("VIX3M", "CBOE S&P 500 3-Month Volatility Index", 20m), Intraday: false),
         new(CboeIndex("VIX6M", "CBOE S&P 500 6-Month Volatility Index", 22m), Intraday: false),
+        new(CboeIndex("SKEW", "CBOE SKEW Index", 140m), Intraday: true),
     ];
 }
 

@@ -504,6 +504,35 @@
                                     </StackPanel>
                                 </GroupBox>
 
+                                <!-- Pasek oczekiwanego ruchu dziennego VIX/16 (przesuwany myszą). -->
+                                <GroupBox Header="Pasek oczekiwanego ruchu dziennego (VIX / 16)">
+                                    <StackPanel>
+                                        <CheckBox Content="Pokazuj pasek VIX/16 na wykresie TPO (VIX na żywo z IB – osobne połączenie)"
+                                                  IsChecked="{Binding VixRangeEnabled}" />
+                                        <Grid IsEnabled="{Binding VixRangeEnabled}">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition /><RowDefinition />
+                                            </Grid.RowDefinitions>
+
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Kolor" />
+                                            <controls:ColorPicker Grid.Row="0" Grid.Column="1" Color="{Binding VixRangeColor}" />
+
+                                            <TextBlock Grid.Row="1" Grid.Column="0" Text="Szerokość (px)" />
+                                            <TextBox Grid.Row="1" Grid.Column="1" Text="{Binding VixRangeWidth}" Width="45" HorizontalAlignment="Left"
+                                                     ToolTip="Szerokość paska w pikselach (4–60)" />
+                                            <TextBlock Grid.Row="1" Grid.Column="2" Text="Krycie (%)" Margin="20,4,4,4" />
+                                            <TextBox Grid.Row="1" Grid.Column="3" Text="{Binding VixRangeOpacity}" Width="45" HorizontalAlignment="Left"
+                                                     ToolTip="Krycie wypełnienia paska: 100 = pełny kolor, mniej = bardziej przezroczysty" />
+                                        </Grid>
+                                        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
+                                                   Text="VIX / 16 ≈ oczekiwany dzienny ruch rynku (1σ) w %. Wysokość paska = cena × VIX/16 / 100 w punktach instrumentu. Pasek przeciągasz myszą w dowolne miejsce wykresu; 2× klik na pasku – powrót do bieżącej ceny. Bez notowań VIX na żywo – ostatnia wartość z bazy." />
+                                    </StackPanel>
+                                </GroupBox>
+
                                 <!-- Linie cen profilu (HIGH / LOW / POC) dodawane z menu podręcznego profilu. -->
                                 <GroupBox Header="Linie cen profilu (HIGH / LOW / POC / HalfBack)">
                                     <StackPanel>

@@ -12,7 +12,7 @@ public sealed class SeriesFormulaException(string message, int position) : Excep
 }
 
 /// <summary>
-/// Formuła serii zakładki „Zmienność”: symbol indeksu (<c>VIX</c>) albo działanie na kilku indeksach i liczbach,
+/// Formuła serii zakładki „Analizy”: symbol indeksu (<c>VIX</c>) albo działanie na kilku indeksach i liczbach,
 /// np. <c>VIX/VIX3M</c>, <c>VIX*VIX3M</c>, <c>(VIX9D-VIX)/VIX*100</c>. Obsługiwane: + − × ÷ (<c>+ - * /</c>), nawiasy,
 /// minus jednoargumentowy, liczby z kropką albo przecinkiem. Symbole – z <see cref="Instrument.AnalysisIndices"/>
 /// (wielkość liter bez znaczenia).

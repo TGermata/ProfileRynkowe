@@ -348,6 +348,9 @@ public sealed record AppSettings
     /// <summary>Linia HalfBack – połowa wysokości profilu (włączenie, styl linii, kolor, grubość, krycie).</summary>
     public HalfBackStyle HalfBack { get; init; } = new();
 
+    /// <summary>Pasek oczekiwanego ruchu dziennego VIX/16 na wykresie TPO (włączenie, wygląd, położenie).</summary>
+    public VixRangeStyle VixRange { get; init; } = new();
+
     /// <summary>Linie cen profilu (HIGH / LOW / POC) dodawane z menu podręcznego profilu (kolor, grubość).</summary>
     public ProfileLevelLinesStyle ProfileLevelLines { get; init; } = new();
 
@@ -778,6 +781,31 @@ public sealed record HalfBackStyle
 
     /// <summary>Krycie linii w procentach (100 = pełny kolor, mniej = bardziej przezroczysta).</summary>
     public int Opacity { get; init; } = 70;
+}
+
+/// <summary>
+/// Pasek oczekiwanego ruchu dziennego na wykresie TPO: wysokość = cena × VIX/16 / 100 (1σ ruchu dziennego),
+/// przesuwany myszą jak linijka; VIX na żywo z IB (bez notowań – ostatnia wartość z bazy).
+/// </summary>
+public sealed record VixRangeStyle
+{
+    /// <summary>Czy pokazywać pasek (i pobierać VIX na żywo).</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>Kolor paska (#RRGGBB).</summary>
+    public string Color { get; init; } = "#4FC3F7";
+
+    /// <summary>Szerokość paska w pikselach.</summary>
+    public int Width { get; init; } = 14;
+
+    /// <summary>Krycie wypełnienia paska w procentach (krawędzie i opis – pełny kolor).</summary>
+    public int Opacity { get; init; } = 25;
+
+    /// <summary>Odległość paska od prawej krawędzi obszaru wykresu (px) – ustawiana przeciągnięciem.</summary>
+    public double OffsetX { get; init; } = 140;
+
+    /// <summary>Cena dolnego końca paska dla symbolu instrumentu – ustawiana przeciągnięciem.</summary>
+    public Dictionary<string, decimal> Prices { get; init; } = [];
 }
 
 /// <summary>

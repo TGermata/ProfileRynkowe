@@ -8,17 +8,17 @@ using MarketProfile.DataFeed.Storage;
 
 namespace MarketProfile.App.ViewModels;
 
-/// <summary>Seria na liście panelu zakładki „Zmienność”: indeks z bazy albo formuła użytkownika.</summary>
+/// <summary>Seria na liście panelu zakładki „Analizy”: indeks z bazy albo formuła użytkownika.</summary>
 public sealed record VolatilitySeriesOption(string Expression, string Description, bool IsFormula);
 
 /// <summary>
-/// Zakładka „Zmienność”: siatka pól (domyślnie 2×2), do których przeciąga się wykresy, indeksy (SPX, VIX, VVIX, VIX9D,
-/// VIX3M, VIX6M) i formuły (np. VIX/VIX3M). Dane – z tabel analitycznych <c>*_bars</c> (<see cref="IndexBarsStore"/>),
+/// Zakładka „Analizy”: siatka pól (domyślnie 2×2), do których przeciąga się wykresy, indeksy (SPX, VIX, VVIX, VIX9D,
+/// VIX3M, VIX6M, SKEW) i formuły (np. VIX/VIX3M). Dane – z tabel analitycznych <c>*_bars</c> (<see cref="IndexBarsStore"/>),
 /// układ – w <see cref="VolatilityLayoutStore"/>.
 /// </summary>
 public sealed partial class MainViewModel
 {
-    /// <summary>Indeks zakładki „Zmienność” (kolejność jak w MainWindow.xaml).</summary>
+    /// <summary>Indeks zakładki „Analizy” (kolejność jak w MainWindow.xaml).</summary>
     public const int VolatilityTab = 5;
 
     private VolatilityLayout? _volatilityLayout;
@@ -42,6 +42,23 @@ public sealed partial class MainViewModel
     public int VolatilityRows => VolatilityLayout.Rows;
     public int VolatilityColumns => VolatilityLayout.Columns;
 
+    /// <summary>Wagi wysokości wierszy siatki (długość = liczba wierszy; równe, gdy nie zapisano).</summary>
+    public IReadOnlyList<double> VolatilityRowSizes => GridWeights(VolatilityLayout.RowSizes, VolatilityLayout.Rows);
+
+    /// <summary>Wagi szerokości kolumn siatki.</summary>
+    public IReadOnlyList<double> VolatilityColumnSizes => GridWeights(VolatilityLayout.ColumnSizes, VolatilityLayout.Columns);
+
+    private static double[] GridWeights(List<double> saved, int count) =>
+        saved.Count == count && saved.All(w => double.IsFinite(w) && w > 0) ? [.. saved] : [.. Enumerable.Repeat(1.0, count)];
+
+    /// <summary>Wielkości pól po przeciągnięciu uchwytu (wagi proporcjonalne) – zapis z układem.</summary>
+    public void SetVolatilityGridSizes(IReadOnlyList<double> rows, IReadOnlyList<double> columns)
+    {
+        VolatilityLayout.RowSizes = [.. rows.Select(r => Math.Round(r, 1))];
+        VolatilityLayout.ColumnSizes = [.. columns.Select(c => Math.Round(c, 1))];
+        SaveVolatilityLayout();
+    }
+
     /// <summary>Wybrany układ siatki, np. „2×2”.</summary>
     public string VolatilityGrid
     {
@@ -57,6 +74,8 @@ public sealed partial class MainViewModel
 
             VolatilityLayout.Rows = rows;
             VolatilityLayout.Columns = columns;
+            VolatilityLayout.RowSizes.Clear();      // nowy układ – pola równe
+            VolatilityLayout.ColumnSizes.Clear();
             SaveVolatilityLayout();
             RebuildVolatilityCells();
         }
@@ -174,7 +193,7 @@ public sealed partial class MainViewModel
         {
             if (cell.Chart is { } chart)
             {
-                RunSafely(chart.ReloadAsync(), "Zmienność");
+                RunSafely(chart.ReloadAsync(), "Analizy");
             }
         }
     }
@@ -220,7 +239,8 @@ public sealed partial class MainViewModel
     }
 
     private VolatilityChartViewModel CreateVolatilityChart(VolatilityChartConfig config) =>
-        new(config, LoadVolatilityDataAsync, SaveVolatilityLayout, RemoveVolatilityChart);
+        new(config, LoadVolatilityDataAsync, SaveVolatilityLayout, RemoveVolatilityChart,
+            () => VolatilitySeriesOptions.Select(o => o.Expression));
 
     /// <summary>Pola siatki od nowa (po zmianie układu albo przeniesieniu wykresu); wykresy poza siatką zostają w układzie.</summary>
     private void RebuildVolatilityCells()
@@ -237,7 +257,7 @@ public sealed partial class MainViewModel
                 if (!existing.TryGetValue(config, out var chart))
                 {
                     chart = CreateVolatilityChart(config);
-                    RunSafely(chart.ReloadAsync(), "Zmienność");
+                    RunSafely(chart.ReloadAsync(), "Analizy");
                 }
 
                 cell.Chart = chart;
@@ -288,7 +308,7 @@ public sealed partial class MainViewModel
         var chart = CreateVolatilityChart(config);
         cell.Chart = chart;
         SaveVolatilityLayout();
-        RunSafely(chart.ReloadAsync(), "Zmienność");
+        RunSafely(chart.ReloadAsync(), "Analizy");
     }
 
     /// <summary>Seria na polu: puste pole – nowy wykres z tą serią, pole z wykresem – seria dodana do wykresu.</summary>

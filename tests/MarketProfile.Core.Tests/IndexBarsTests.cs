@@ -39,12 +39,12 @@ public sealed class IndexBarsTests : IDisposable
     }
 
     [Fact]
-    public void Lista_ZawieraSzescIndeksowCboe_ZTabelami()
+    public void Lista_ZawieraIndeksyCboe_ZTabelami()
     {
-        Assert.Equal(["spx_bars", "vix_bars", "vvix_bars", "vix9d_bars", "vix3m_bars", "vix6m_bars"],
+        Assert.Equal(["spx_bars", "vix_bars", "vvix_bars", "vix9d_bars", "vix3m_bars", "vix6m_bars", "skew_bars"],
             Instrument.AnalysisIndices.Select(i => i.TableName));
         Assert.All(Instrument.AnalysisIndices, i => Assert.Equal(InstrumentType.Index, i.Instrument.Type));
-        Assert.Equal(["SPX", "VIX", "VVIX"], Instrument.AnalysisIndices.Where(i => i.Intraday).Select(i => i.Instrument.Symbol));
+        Assert.Equal(["SPX", "VIX", "VVIX", "SKEW"], Instrument.AnalysisIndices.Where(i => i.Intraday).Select(i => i.Instrument.Symbol));
     }
 
     [Fact]

@@ -14,7 +14,7 @@ namespace MarketProfile.App.ViewModels;
 ///  3. świece dzienne, tygodniowe i miesięczne (<see cref="OhlcBarDownloader"/>) – najpierw pełna historia,
 ///     potem co 30 minut tylko ostatnie świece (bieżący dzień / tydzień / miesiąc),
 ///  4. świece D/W/M „rynku szerokiego” (np. SPX) – także gdy nie ma zaznaczonego „Pobieraj dane” (tylko D/W/M),
-///  5. zawsze: świece D (i 30 min dla SPX / VIX / VVIX) indeksów analitycznych (<see cref="Instrument.AnalysisIndices"/>),
+///  5. zawsze: świece D (i 30 min dla SPX / VIX / VVIX / SKEW) indeksów analitycznych (<see cref="Instrument.AnalysisIndices"/>),
 ///     kopiowane do ich tabel (<see cref="IndexBarsStore"/>: spx_bars, vix_bars…) do analizy poza aplikacją.
 ///
 ///  - działa w osobnym zadaniu – okno aplikacji nie jest blokowane,
@@ -93,7 +93,7 @@ public sealed class BackgroundHistoryDownloader
             var moreTicks = false;
             var errors = new List<string>();
 
-            // Indeksy analityczne (SPX, VIX, VVIX, VIX9D…) – świece do tabel spx_bars, vix_bars… Na początku przebiegu:
+            // Indeksy analityczne (SPX, VIX, VVIX, VIX9D…, SKEW) – świece do tabel spx_bars, vix_bars… Na początku przebiegu:
             // krótkie zapytania (co 30 min), a ticki instrumentów potrafią trwać wiele minut.
             foreach (var index in Instrument.AnalysisIndices)
             {

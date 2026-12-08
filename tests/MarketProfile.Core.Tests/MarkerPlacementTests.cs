@@ -38,6 +38,15 @@ public sealed class MarkerPlacementTests
     }
 
     [Fact]
+    public void LiniaPionowa_TaSamaChwilaAlboPoczatekDnia()
+    {
+        Assert.Equal(1, MarkerPlacement.FindTime(Days, BarInterval.Day, Days[1], BarInterval.Day, NewYork));
+        Assert.Equal(0, MarkerPlacement.FindTime(Halves, BarInterval.Minutes30, Days[1], BarInterval.Day, NewYork)); // początek sesji
+        Assert.Equal(2, MarkerPlacement.FindTime(Days, BarInterval.Day, Halves[2], BarInterval.Minutes30, NewYork));
+        Assert.Null(MarkerPlacement.FindTime(Halves, BarInterval.Minutes30, Days[0], BarInterval.Day, NewYork));
+    }
+
+    [Fact]
     public void BrakPunktuDnia_BrakKropki()
     {
         Assert.Null(MarkerPlacement.Find(Halves, _ => true, BarInterval.Minutes30, Days[0], BarInterval.Day, NewYork));

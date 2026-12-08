@@ -1850,6 +1850,11 @@ public sealed partial class ProfileChartControl : FrameworkElement
     {
         Focus();
         var position = e.GetPosition(this);
+        if (TryStartVixDrag(position, e.ClickCount))
+        {
+            return; // pasek VIX/16 – przeciąganie albo powrót na cenę
+        }
+
         var line = HitTestLine(position);
 
         if (e.ClickCount == 2)
@@ -1886,6 +1891,10 @@ public sealed partial class ProfileChartControl : FrameworkElement
     {
         var position = e.GetPosition(this);
         TrackCursor(position);
+        if (TrackVixDrag(position))
+        {
+            return;
+        }
 
         if (_dragStart is not { } start)
         {
@@ -1893,7 +1902,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
             // Z Ctrl – nad każdą linią (kopiować można też zablokowaną).
             var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
             Cursor = HitTestLine(position) is { } hover && (ctrl || !hover.IsLocked) ? Cursors.SizeNS
-                : CrosshairEnabled ? Cursors.Cross : null;
+                : VixHoverCursor(position) ?? (CrosshairEnabled ? Cursors.Cross : null);
             return;
         }
 
@@ -1917,6 +1926,11 @@ public sealed partial class ProfileChartControl : FrameworkElement
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
+        if (EndVixDrag())
+        {
+            return;
+        }
+
         if (_copyingLine)
         {
             if (CopyPreview is { } copy)

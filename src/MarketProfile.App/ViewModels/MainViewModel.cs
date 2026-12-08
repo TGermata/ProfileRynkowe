@@ -112,6 +112,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         RefreshTickDownloadText();
         RunSafely(LoadDailyBarsAsync()); // średnie dzienne na wykresie TPO
+        InitializeVixRange();            // pasek VIX/16: ostatnia wartość VIX z bazy (na żywo – po połączeniu IB)
         InitializeCalendar();            // kalendarz wydarzeń: wczytanie z bazy, synchronizacja źródeł w tle
         RunSafely(ApplyTickRetentionAsync(_settings.TickRetentionDays), "Usuwanie starych ticków");
     }
@@ -761,6 +762,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             NotifyDataSource();
             StartBackgroundDownload();
             RunSafely(StartBroadLiveAsync(), "Szeroki rynek – połączenie na żywo");
+            RunSafely(StartVixLiveAsync(), "VIX/16 – połączenie na żywo");
         }
     }
 
@@ -1213,6 +1215,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     {
         _refreshTimer.Stop();
         await StopBroadLiveAsync(); // dodatkowe połączenia zakładki „Szeroki rynek” (SPX, SPY)
+        await StopVixLiveAsync();   // notowania VIX paska VIX/16
         SetAlertsLive(false);
         CancelHistoryExtension();
 
@@ -1352,6 +1355,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         Appearance = ChartStyle.Create(newSettings);
         NotifyDisplayOptions();
+        OnVixRangeSettingsChanged();
         OnPropertyChanged(nameof(Settings));
         OnPropertyChanged(nameof(ControlScale));
         OnPropertyChanged(nameof(Instruments));

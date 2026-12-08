@@ -28,6 +28,7 @@ public partial class MainWindow : Window
         Chart.DeleteLineRequested += _viewModel.DeleteLine;
         Chart.DeleteAllLinesRequested += ConfirmDeleteAllLines;
         Chart.LineMoved += _viewModel.MoveLine;
+        Chart.VixRangeMoved += _viewModel.MoveVixRange;
         Chart.LineCopied += _viewModel.AddLine;
         Chart.SplitRequested += _viewModel.SplitProfile;
         Chart.MergeRequested += _viewModel.MergeProfile;
@@ -58,6 +59,7 @@ public partial class MainWindow : Window
 
         // Zakładki w osobnych oknach (kilka monitorów): obsługa nagłówków i układ okien z ostatniego uruchomienia.
         InitializeDetachableTabs();
+        InitializeVolatilityGrid();
         RestoreMainWindowLayout();
 
         // Dane od brokera (na żywo lub opóźnione) łączą się same po otwarciu okna – bez przycisku Start.

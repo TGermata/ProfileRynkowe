@@ -6,7 +6,7 @@ using Microsoft.Data.Sqlite;
 namespace MarketProfile.DataFeed.Storage;
 
 /// <summary>
-/// Tabele analityczne indeksów (<see cref="Instrument.AnalysisIndices"/>: spx_bars, vix_bars, vvix_bars, vix9d_bars…)
+/// Tabele analityczne indeksów (<see cref="Instrument.AnalysisIndices"/>: spx_bars, vix_bars, vvix_bars, vix9d_bars, skew_bars…)
 /// w głównej bazie – świece dzienne i 30 min w prostym formacie do analizy poza aplikacją: ceny jako liczby (REAL),
 /// czas jako tekst (świece dzienne: data sesji, 30 min: początek świecy w strefie indeksu – Nowy Jork).
 /// Dane są kopią świec z <c>ohlc_bars</c> (tam pobiera je <see cref="OhlcBarDownloader"/>) – <see cref="SyncFrom"/>.

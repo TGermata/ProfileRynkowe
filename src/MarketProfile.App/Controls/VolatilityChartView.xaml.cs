@@ -8,13 +8,16 @@ using MarketProfile.App.ViewModels;
 namespace MarketProfile.App.Controls;
 
 /// <summary>
-/// Wykres zakładki „Zmienność” z paskiem i panelem punktu – w polu siatki (z uchwytem przenoszenia, ⛶ i ✕)
+/// Wykres zakładki „Analizy” z paskiem i panelem punktu – w polu siatki (z uchwytem przenoszenia, ⛶ i ✕)
 /// albo w oknie na cały ekran (<see cref="ShowGridButtons"/> = false).
 /// </summary>
 public partial class VolatilityChartView : UserControl
 {
     /// <summary>Format danych przeciągania wykresu (numer pola) – obsługa upuszczenia w MainWindow.</summary>
     public const string ChartDragFormat = "MarketProfile.Volatility.Chart";
+
+    /// <summary>Format danych przeciągania serii z listy po lewej (wyrażenie: indeks albo formuła).</summary>
+    public const string SeriesDragFormat = "MarketProfile.Volatility.Series";
 
     public static readonly DependencyProperty ShowGridButtonsProperty = DependencyProperty.Register(
         nameof(ShowGridButtons), typeof(bool), typeof(VolatilityChartView), new PropertyMetadata(true));
@@ -30,15 +33,128 @@ public partial class VolatilityChartView : UserControl
 
     public VolatilityChartView() => InitializeComponent();
 
-    private VolatilityChartViewModel? Chart => DataContext as VolatilityChartViewModel;
+    private VolatilityChartViewModel? ChartModel => DataContext as VolatilityChartViewModel;
 
-    private void OnMarkerAddRequested(object? sender, MarkerAddEventArgs e) => Chart?.AddMarker(e.Expression, e.Time, e.Interval);
+    // =====================================================================
+    // Okno „Dodaj wskaźnik” – stan otwarcia tylko w tym widoku (wykres bywa też w oknie na cały ekran)
+    // =====================================================================
 
-    private void OnMarkerSelected(object? sender, MarkerSelectEventArgs e) => Chart?.SelectMarker(e.Id);
+    private void OpenIndicatorPopup(string? expression)
+    {
+        if (ChartModel is not { } chart)
+        {
+            return;
+        }
+
+        chart.PrepareIndicatorPopup(expression);
+        IndicatorPopup.IsOpen = true;
+    }
+
+    private void OnAddIndicatorClick(object sender, RoutedEventArgs e) => OpenIndicatorPopup(null);
+
+    private void OnIndicatorPopupAddClick(object sender, RoutedEventArgs e)
+    {
+        if (ChartModel?.TryAddIndicatorFromPopup() == true)
+        {
+            IndicatorPopup.IsOpen = false;
+        }
+    }
+
+    // =====================================================================
+    // Seria z listy upuszczona na podwykres (albo na wiersz „Podwykres:”) – okno wskaźnika z wpisaną serią.
+    // Poza podwykresem zdarzenie idzie dalej do pola siatki (seria na wykres główny).
+    // =====================================================================
+
+    private static string? DraggedSeries(DragEventArgs e) => e.Data.GetData(SeriesDragFormat) as string;
+
+    private void OnChartDragOver(object sender, DragEventArgs e)
+    {
+        var over = ChartModel is { ShowSubChart: true } && DraggedSeries(e) is not null && Chart.IsInSubChart(e.GetPosition(Chart));
+        Chart.SubDropHighlight = over;
+        if (over)
+        {
+            AcceptSubDrop(e);
+        }
+    }
+
+    private void OnChartDragLeave(object sender, DragEventArgs e) => Chart.SubDropHighlight = false;
+
+    private void OnChartDrop(object sender, DragEventArgs e)
+    {
+        var over = Chart.SubDropHighlight;
+        Chart.SubDropHighlight = false;
+        if (over && DraggedSeries(e) is { } expression)
+        {
+            e.Handled = true;
+            OpenIndicatorPopup(expression);
+        }
+    }
+
+    private void OnSubBarDragOver(object sender, DragEventArgs e)
+    {
+        if (DraggedSeries(e) is not null)
+        {
+            AcceptSubDrop(e);
+        }
+    }
+
+    private void OnSubBarDrop(object sender, DragEventArgs e)
+    {
+        if (DraggedSeries(e) is { } expression)
+        {
+            e.Handled = true;
+            OpenIndicatorPopup(expression);
+        }
+    }
+
+    /// <summary>Upuszczenie przyjmuje podwykres: kopiowanie, bez podświetlenia pola siatki pod spodem.</summary>
+    private void AcceptSubDrop(DragEventArgs e)
+    {
+        e.Effects = DragDropEffects.Copy;
+        e.Handled = true;
+        for (DependencyObject? current = this; current is not null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (current is FrameworkElement { DataContext: VolatilityCellViewModel cell })
+            {
+                cell.IsDropTarget = false;
+                break;
+            }
+        }
+    }
+
+    private void OnMarkerAddRequested(object? sender, MarkerAddEventArgs e) => ChartModel?.AddMarker(e.Expression, e.Time, e.Interval);
+
+    private void OnMarkerSelected(object? sender, MarkerSelectEventArgs e) => ChartModel?.SelectMarker(e.Id);
+
+    private void OnTimeLineAddRequested(object? sender, TimeLineAddEventArgs e) => ChartModel?.AddTimeLine(e.Time, e.Interval);
+
+    private void OnPriceLineAddRequested(object? sender, PriceLineAddEventArgs e) => ChartModel?.AddPriceLine(e.Sub, e.Value);
+
+    private void OnLineSelected(object? sender, ChartItemEventArgs e) => ChartModel?.SelectLine(e.Kind, e.Id);
+
+    private void OnLineChanged(object? sender, LineChangeEventArgs e) => ChartModel?.ChangeLine(e.Kind, e.Id, e.Time, e.Value, e.Copy);
+
+    private void OnDeleteRequested(object? sender, ChartItemEventArgs e)
+    {
+        if (e.Id is { } id)
+        {
+            ChartModel?.Delete(e.Kind, id);
+        }
+    }
+
+    /// <summary>Enter w polu poziomów – zastosuj (aktualizacja źródła wiązania).</summary>
+    private void OnLevelsKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && sender is TextBox box)
+        {
+            box.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            e.Handled = true;
+        }
+    }
 
     private void OnFullScreenClick(object sender, RoutedEventArgs e)
     {
-        if (Chart is { } chart)
+        if (ChartModel is { } chart)
         {
             VolatilityChartWindow.Show(chart, Window.GetWindow(this));
         }
@@ -79,6 +195,12 @@ public partial class VolatilityChartView : UserControl
             case VolatilityMarkerItem marker:
                 marker.SetColorCommand.Execute(color);
                 break;
+            case VolatilityIndicatorItem indicator:
+                indicator.SetColorCommand.Execute(color);
+                break;
+            case VolatilityLineItem line:
+                line.SetColorCommand.Execute(color);
+                break;
         }
     }
 
@@ -96,7 +218,7 @@ public partial class VolatilityChartView : UserControl
 
     private void OnMoveHandleMove(object sender, MouseEventArgs e)
     {
-        if (_moveStart is not { } start || e.LeftButton != MouseButtonState.Pressed || Chart is not { } chart)
+        if (_moveStart is not { } start || e.LeftButton != MouseButtonState.Pressed || ChartModel is not { } chart)
         {
             _moveStart = null;
             return;

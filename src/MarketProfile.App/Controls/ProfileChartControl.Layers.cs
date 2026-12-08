@@ -67,6 +67,7 @@ public sealed partial class ProfileChartControl
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, chartRight, ActualHeight)));
         DrawAverageLines(dc, chartRight);
         DrawPriceLines(dc, chartRight);
+        DrawVixRange(dc, chartRight);
         dc.Pop();
 
         DrawAxisMarkers(dc, chartRight, latest);

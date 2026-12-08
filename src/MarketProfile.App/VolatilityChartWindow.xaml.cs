@@ -5,7 +5,7 @@ using MarketProfile.App.ViewModels;
 namespace MarketProfile.App;
 
 /// <summary>
-/// Wykres zakładki „Zmienność” w osobnym oknie na cały ekran (na monitorze okna głównego) – ten sam model widoku co
+/// Wykres zakładki „Analizy” w osobnym oknie na cały ekran (na monitorze okna głównego) – ten sam model widoku co
 /// w siatce, więc zmiany (zakres, %, kropki, notatki) widać w obu miejscach. Esc albo „Zamknij” zamyka okno;
 /// usunięcie wykresu z siatki też je zamyka.
 /// </summary>
