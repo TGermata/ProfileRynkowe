@@ -1241,6 +1241,126 @@
                     </DataGrid>
                 </DockPanel>
             </TabItem>
+
+            <!-- Zmienność: siatka wykresów (domyślnie 2×2) z serii indeksów SPX / VIX / VVIX / VIX9D / VIX3M / VIX6M (tabele *_bars)
+                 i formuł (np. VIX/VIX3M). Wykresy, serie i formuły przeciąga się z panelu po lewej na pola siatki. -->
+            <TabItem x:Name="VolatilityTabItem" Header="Zmienność" Tag="volatility">
+                <DockPanel>
+                    <Border DockPanel.Dock="Left" Width="230" Background="#1E2229" BorderBrush="#2C313A" BorderThickness="0,0,1,0" Padding="8">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Top">
+                                <Border Background="#2A3A52" BorderBrush="#5A7598" BorderThickness="1" CornerRadius="3" Padding="8,7" Cursor="SizeAll"
+                                        PreviewMouseLeftButtonDown="OnVolDragSourceDown" PreviewMouseMove="OnVolNewChartDragMove"
+                                        ToolTip="Przeciągnij na puste pole siatki – nowy wykres.&#x0a;Serię możesz też przeciągnąć od razu na puste pole.">
+                                    <TextBlock Text="＋ Nowy wykres" Foreground="#FFFFFF" FontWeight="SemiBold" />
+                                </Border>
+
+                                <TextBlock Text="Układ siatki" Foreground="#808894" Margin="0,12,0,3" />
+                                <ComboBox ItemsSource="{Binding VolatilityGridOptions}" SelectedItem="{Binding VolatilityGrid}"
+                                          ToolTip="Liczba pól: wiersze × kolumny. Wykresy z pól spoza mniejszej siatki zostają zapamiętane." />
+                                <TextBlock Text="{Binding VolatilityHiddenInfo}" Foreground="#A0761E" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0" />
+
+                                <TextBlock Text="Nowa formuła" Foreground="#808894" Margin="0,12,0,3" />
+                                <DockPanel>
+                                    <Button DockPanel.Dock="Right" Content="Dodaj" Padding="8,0" Margin="4,0,0,0" Command="{Binding AddFormulaCommand}" />
+                                    <TextBox Text="{Binding NewFormulaText, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" Height="24"
+                                             ToolTip="Działania na indeksach: + − * / i nawiasy, np. VIX/VIX3M, VIX*VIX3M, (VIX9D-VIX)/VIX*100, VVIX/VIX.&#x0a;Enter – dodaj do listy serii.">
+                                        <TextBox.InputBindings>
+                                            <KeyBinding Key="Enter" Command="{Binding AddFormulaCommand}" />
+                                        </TextBox.InputBindings>
+                                    </TextBox>
+                                </DockPanel>
+                                <TextBlock Text="{Binding NewFormulaError}" Foreground="#FF6B6B" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0" />
+
+                                <TextBlock Text="Serie – przeciągnij na wykres" Foreground="#808894" Margin="0,12,0,3" />
+                            </StackPanel>
+                            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                <ItemsControl ItemsSource="{Binding VolatilitySeriesOptions}">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type vm:VolatilitySeriesOption}">
+                                            <Border Background="#262B33" BorderBrush="#3A4250" BorderThickness="1" CornerRadius="3" Padding="7,4" Margin="0,0,0,4"
+                                                    Cursor="SizeAll" Tag="{Binding Expression}"
+                                                    PreviewMouseLeftButtonDown="OnVolDragSourceDown" PreviewMouseMove="OnVolSeriesDragMove"
+                                                    ToolTip="Przeciągnij na pole: puste – nowy wykres z tą serią, z wykresem – dodaje serię do wykresu.">
+                                                <DockPanel>
+                                                    <Button DockPanel.Dock="Right" Content="✕" Width="20" Height="20" VerticalAlignment="Center"
+                                                            Background="Transparent" BorderThickness="0" Foreground="#808894" Cursor="Hand"
+                                                            ToolTip="Usuń formułę z listy (wykresy z nią zostają)"
+                                                            Visibility="{Binding IsFormula, Converter={StaticResource BoolToVisibility}}"
+                                                            Command="{Binding DataContext.RemoveFormulaCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                            CommandParameter="{Binding}" />
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Expression}" Foreground="#E6E9ED" FontWeight="SemiBold" />
+                                                        <TextBlock Text="{Binding Description}" Foreground="#808894" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </DockPanel>
+                    </Border>
+
+                    <ItemsControl ItemsSource="{Binding VolatilityCells}" Background="#101318">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <UniformGrid Rows="{Binding VolatilityRows}" Columns="{Binding VolatilityColumns}" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:VolatilityCellViewModel}">
+                                <Border Margin="3" AllowDrop="True" Background="#14171C" CornerRadius="2"
+                                        DragEnter="OnVolCellDragOver" DragOver="OnVolCellDragOver" DragLeave="OnVolCellDragLeave" Drop="OnVolCellDrop">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="BorderBrush" Value="#2C313A" />
+                                            <Setter Property="BorderThickness" Value="1" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="#7A95B8" />
+                                                    <Setter Property="BorderThickness" Value="2" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <Grid>
+                                        <!-- Puste pole. -->
+                                        <Grid>
+                                            <Grid.Style>
+                                                <Style TargetType="Grid">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsEmpty}" Value="True">
+                                                            <Setter Property="Visibility" Value="Visible" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Grid.Style>
+                                            <Rectangle Margin="10" Stroke="#3A4250" StrokeThickness="1.5" StrokeDashArray="4 3" RadiusX="4" RadiusY="4" />
+                                            <TextBlock Text="Przeciągnij tu „Nowy wykres” albo serię z listy" Foreground="#5A6270"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Margin="20" />
+                                        </Grid>
+
+                                        <!-- Wykres (pasek, linie serii, kropki z notatkami) – wspólny widok z oknem na cały ekran. -->
+                                        <controls:VolatilityChartView DataContext="{Binding Chart}">
+                                            <controls:VolatilityChartView.Style>
+                                                <Style TargetType="controls:VolatilityChartView">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Collapsed" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </controls:VolatilityChartView.Style>
+                                        </controls:VolatilityChartView>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </DockPanel>
+            </TabItem>
         </TabControl>
         </Grid>
         <!--

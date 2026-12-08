@@ -63,6 +63,10 @@ public sealed partial class MainViewModel
                 {
                     RebuildCalendarRows();
                 }
+                else if (value == VolatilityTab)
+                {
+                    OnVolatilityTabShown();
+                }
             }
         }
     }
@@ -105,6 +109,10 @@ public sealed partial class MainViewModel
         else if (detached && tab == CalendarTab)
         {
             RebuildCalendarRows();
+        }
+        else if (detached && tab == VolatilityTab)
+        {
+            OnVolatilityTabShown();
         }
     }
 

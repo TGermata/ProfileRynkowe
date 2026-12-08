@@ -782,11 +782,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return;
         }
 
+        // Bez instrumentów do pobierania i rynku szerokiego pobieranie i tak działa – indeksy analityczne (SPX, VIX…).
         var instruments = _settings.DownloadInstruments;
-        if (instruments.Count == 0 && _settings.BroadMarketInstrument is null)
-        {
-            return;
-        }
 
         // Biblioteka TWS API – w trybie na żywo jest już wskazana, w symulacji wskazujemy ją tutaj (Web API jej nie potrzebuje).
         try
@@ -844,6 +841,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                     _nextTickCheck = pass.MoreTicks ? null : DateTime.Now + BackgroundHistoryDownloader.RepeatAfter;
                     RefreshTickDownloadText();
                     OnCandleBackgroundPass();
+                    OnVolatilityBackgroundPass();
                 }
             });
 

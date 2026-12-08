@@ -13,7 +13,9 @@ namespace MarketProfile.App.ViewModels;
 ///     dostaje jedną dobę (od najnowszej), a przebiegi idą jeden za drugim, aż wszystko będzie pobrane,
 ///  3. świece dzienne, tygodniowe i miesięczne (<see cref="OhlcBarDownloader"/>) – najpierw pełna historia,
 ///     potem co 30 minut tylko ostatnie świece (bieżący dzień / tydzień / miesiąc),
-///  4. świece D/W/M „rynku szerokiego” (np. SPX) – także gdy nie ma zaznaczonego „Pobieraj dane” (tylko D/W/M).
+///  4. świece D/W/M „rynku szerokiego” (np. SPX) – także gdy nie ma zaznaczonego „Pobieraj dane” (tylko D/W/M),
+///  5. zawsze: świece D (i 30 min dla SPX / VIX / VVIX) indeksów analitycznych (<see cref="Instrument.AnalysisIndices"/>),
+///     kopiowane do ich tabel (<see cref="IndexBarsStore"/>: spx_bars, vix_bars…) do analizy poza aplikacją.
 ///
 ///  - działa w osobnym zadaniu – okno aplikacji nie jest blokowane,
 ///  - używa własnego połączenia z TWS (Client ID o 1 większy niż główne), więc nie przeszkadza danym na żywo,
@@ -42,6 +44,7 @@ public sealed class BackgroundHistoryDownloader
     private readonly Instrument? _broadMarket;   // rynek szeroki spoza listy pobierania – tylko świece D/W/M
     private readonly IbConnectionSettings _connection;
     private readonly MarketDataStore _store;
+    private readonly IndexBarsStore _indexBars;
     private readonly int _days;
     private readonly int _tickDays;
     private readonly bool _cashSessionOnly;      // świece D/W/M kontraktów terminowych także z samej sesji kasowej
@@ -64,6 +67,7 @@ public sealed class BackgroundHistoryDownloader
         _broadMarket = broadMarket is { } b && instruments.All(i => i.Symbol != b.Symbol) ? b : null;
         _connection = mainConnection with { ClientId = mainConnection.ClientId + 1 };
         _store = store;
+        _indexBars = new IndexBarsStore(store.FilePath);
         _days = Math.Max(1, days);
         _tickDays = Math.Clamp(tickDays, 0, _days);
     }
@@ -88,6 +92,24 @@ public sealed class BackgroundHistoryDownloader
             long bars = 0, ticks = 0;
             var moreTicks = false;
             var errors = new List<string>();
+
+            // Indeksy analityczne (SPX, VIX, VVIX, VIX9D…) – świece do tabel spx_bars, vix_bars… Na początku przebiegu:
+            // krótkie zapytania (co 30 min), a ticki instrumentów potrafią trwać wiele minut.
+            foreach (var index in Instrument.AnalysisIndices)
+            {
+                try
+                {
+                    bars += await UpdateAnalysisIndexAsync(index, token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{index.Instrument.Symbol} (analiza): {ex.Message}");
+                }
+            }
 
             for (var i = 0; i < _instruments.Count; i++)
             {
@@ -160,18 +182,7 @@ public sealed class BackgroundHistoryDownloader
         }
 
         Progress?.Invoke(this, $"Dane w tle: {symbol} (rynek szeroki) – świece D/W/M i 30 min...");
-        string? lastFeedMessage = null;
-        await using var feed = IbFeeds.Create(_connection);
-        feed.StatusChanged += (_, message) => lastFeedMessage = message;
-        try
-        {
-            await feed.ConnectAsync(instrument, token).ConfigureAwait(false);
-        }
-        catch (Exception ex) when (!token.IsCancellationRequested)
-        {
-            throw new InvalidOperationException(lastFeedMessage is { } m && !m.Contains("łączenie") ? m : ex.Message, ex);
-        }
-
+        await using var feed = await ConnectAsync(instrument, token).ConfigureAwait(false);
         var results = (await OhlcBarUpdater.UpdateAsync(feed, symbol, _store, token).ConfigureAwait(false)).ToList();
         // Świece 30 min (sesja kasowa) – wykres „Szeroki rynek”.
         results.Add(await OhlcBarUpdater.UpdateIntradayAsync(feed, symbol, _store, token).ConfigureAwait(false));
@@ -182,6 +193,64 @@ public sealed class BackgroundHistoryDownloader
         }
 
         return results.Sum(r => r.Saved);
+    }
+
+    /// <summary>
+    /// Indeks analityczny: świece D (i 30 min przy <see cref="AnalysisIndex.Intraday"/>) do <c>ohlc_bars</c> co
+    /// <see cref="RepeatInterval"/>, potem kopia do tabeli indeksu (między pobraniami – tylko kopia). Zwraca liczbę zapisanych świec.
+    /// </summary>
+    private async Task<long> UpdateAnalysisIndexAsync(AnalysisIndex index, CancellationToken token)
+    {
+        var instrument = index.Instrument;
+        var symbol = instrument.Symbol;
+        long saved = 0;
+        var key = "analiza:" + symbol; // osobno od rynku szerokiego (SPX) – on pobiera też świece W/M
+        if (!_ohlcUpdatedAt.TryGetValue(key, out var at) || DateTimeOffset.UtcNow - at >= RepeatInterval)
+        {
+            Progress?.Invoke(this, $"Dane w tle: {symbol} (analiza) – świece D{(index.Intraday ? " i 30 min" : string.Empty)}...");
+            await using var feed = await ConnectAsync(instrument, token).ConfigureAwait(false);
+            var daily = new OhlcBarDownloader(_store, (interval, duration, ct) => IbFeeds.GetOhlcBarsAsync(feed, interval, duration, false, ct));
+            List<OhlcDownloadResult> results =
+                [await daily.UpdateIntervalAsync(symbol, BarInterval.Day, MarketDataStore.SourceBroker, DateTimeOffset.UtcNow, token).ConfigureAwait(false)];
+            if (index.Intraday)
+            {
+                results.Add(await OhlcBarUpdater.UpdateIntradayAsync(feed, symbol, _store, token).ConfigureAwait(false));
+            }
+
+            _ohlcUpdatedAt[key] = DateTimeOffset.UtcNow;
+            saved = results.Sum(r => r.Saved);
+            if (OhlcBarUpdater.Errors(results) is { } error)
+            {
+                _indexBars.SyncFrom(_store, index); // to, co się udało pobrać
+                throw new InvalidOperationException(error);
+            }
+        }
+
+        _indexBars.SyncFrom(_store, index);
+        return saved;
+    }
+
+    /// <summary>Połączenie pobierania w tle z instrumentem (błąd – z dokładniejszym opisem z TWS, jeśli był).</summary>
+    private async Task<IMarketDataFeed> ConnectAsync(Instrument instrument, CancellationToken token)
+    {
+        string? lastFeedMessage = null;
+        var feed = IbFeeds.Create(_connection);
+        feed.StatusChanged += (_, message) => lastFeedMessage = message;
+        try
+        {
+            await feed.ConnectAsync(instrument, token).ConfigureAwait(false);
+            return feed;
+        }
+        catch (Exception ex)
+        {
+            await feed.DisposeAsync().ConfigureAwait(false);
+            if (token.IsCancellationRequested)
+            {
+                throw;
+            }
+
+            throw new InvalidOperationException(lastFeedMessage is { } m && !m.Contains("łączenie") ? m : ex.Message, ex);
+        }
     }
 
     /// <summary>Wynik przebiegu dla jednego instrumentu.</summary>

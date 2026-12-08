@@ -57,3 +57,21 @@ public sealed class AsyncRelayCommand(Func<Task> execute) : ICommand
         }
     }
 }
+
+/// <summary>Prosta komenda wykonująca metodę synchroniczną (z parametrem z <c>CommandParameter</c> albo bez).</summary>
+public sealed class RelayCommand(Action<object?> execute) : ICommand
+{
+    public RelayCommand(Action execute) : this(_ => execute())
+    {
+    }
+
+    public event EventHandler? CanExecuteChanged
+    {
+        add { }
+        remove { }
+    }
+
+    public bool CanExecute(object? parameter) => true;
+
+    public void Execute(object? parameter) => execute(parameter);
+}

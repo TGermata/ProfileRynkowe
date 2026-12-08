@@ -263,6 +263,36 @@ public sealed record Instrument
     public static Instrument? Find(IEnumerable<Instrument> instruments, string symbol) =>
         instruments.FirstOrDefault(i => string.Equals(i.Symbol, symbol, StringComparison.OrdinalIgnoreCase))
         ?? BuiltIn.FirstOrDefault(i => string.Equals(i.Symbol, symbol, StringComparison.OrdinalIgnoreCase));
+
+    private static Instrument CboeIndex(string symbol, string description, decimal referencePrice) => new()
+    {
+        Symbol = symbol, Description = description, Type = InstrumentType.Index, Exchange = "CBOE",
+        TickSize = 0.01m, TicksPerRow = 10, ReferencePrice = referencePrice, HasNightSession = false,
+    };
+
+    /// <summary>
+    /// Indeksy pobierane zawsze w tle do osobnych tabel analitycznych (<c>spx_bars</c>, <c>vix_bars</c>…) – dane
+    /// do analizy rynku poza aplikacją. Nie są na liście instrumentów użytkownika.
+    /// </summary>
+    public static IReadOnlyList<AnalysisIndex> AnalysisIndices { get; } =
+    [
+        new(BuiltIn.First(i => i.Symbol == DefaultBroadMarketSymbol), Intraday: true),
+        new(CboeIndex("VIX", "CBOE Volatility Index", 18m), Intraday: true),
+        new(CboeIndex("VVIX", "CBOE VVIX Index", 95m), Intraday: true),
+        new(CboeIndex("VIX9D", "CBOE S&P 500 9-Day Volatility Index", 17m), Intraday: false),
+        new(CboeIndex("VIX3M", "CBOE S&P 500 3-Month Volatility Index", 20m), Intraday: false),
+        new(CboeIndex("VIX6M", "CBOE S&P 500 6-Month Volatility Index", 22m), Intraday: false),
+    ];
+}
+
+/// <summary>
+/// Indeks do analizy rynku: świece dzienne, a przy <paramref name="Intraday"/> także 30 min (sesja kasowa),
+/// kopiowane do tabeli <see cref="TableName"/>.
+/// </summary>
+public sealed record AnalysisIndex(Instrument Instrument, bool Intraday)
+{
+    /// <summary>Nazwa tabeli w bazie, np. vix9d_bars.</summary>
+    public string TableName => Instrument.Symbol.ToLowerInvariant() + "_bars";
 }
 
 /// <summary>Formatowanie cen z liczbą miejsc po przecinku dopasowaną do wielkości ticka.</summary>
