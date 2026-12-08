@@ -42,7 +42,7 @@ public sealed class WeakLevelsTests
         Assert.Equal(WeakLevelKind.WeakHigh, level.Kind);
         Assert.Equal(105.5m, level.Price);
         Assert.Equal(p.Periods[1].Start, level.OccurredAt); // drugi słupek przy szczycie
-        Assert.Equal("WEAK_HIGH_30:11:26", level.Label);
+        Assert.Equal("WEAK_HIGH_30.11.2026", level.Label);
     }
 
     [Fact]
@@ -87,9 +87,17 @@ public sealed class WeakLevelsTests
         Assert.Equal(110.5m, level.Price);
         Assert.Equal(D2, level.TradingDate);
         Assert.Equal(second.Periods[1].Start, level.OccurredAt);
-        Assert.Equal("WEAK_PROFILE_01:12:26", level.Label);
+        Assert.Equal("WEAK_PROFILE_01.12.2026", level.Label);
         Assert.Null(WeakLevelDetector.FindWeakProfile(first, second, LevelSide.Low, 2)); // doły 99 i 102 – daleko
     }
+
+    [Theory]
+    [InlineData("WEAK_LOW_27:11:25", "WEAK_LOW_27.11.2025")]
+    [InlineData("POC_02:12:26", "POC_02.12.2026")]
+    [InlineData("HIGH_02.12.2026", "HIGH_02.12.2026")]
+    [InlineData("moja linia 12:30:00", "moja linia 12:30:00")]
+    public void MigrateLabel_ConvertsOldDateFormat(string label, string expected) =>
+        Assert.Equal(expected, WeakLevel.MigrateLabel(label));
 
     [Fact]
     public void Level_is_crossed_only_by_the_threshold_number_of_rows()

@@ -235,8 +235,8 @@ public sealed partial class ProfileChartControl : FrameworkElement
         set => SetValue(EventBandsProperty, value);
     }
 
-    /// <summary>Opis linii poziomu profilu z menu profilu / słabych poziomów, np. POC_02:12:26, WEAK_HIGH_30:11:26.</summary>
-    [System.Text.RegularExpressions.GeneratedRegex(@"^(HIGH|LOW|POC|HB|WEAK_HIGH|WEAK_LOW|WEAK_PROFILE)_\d\d:\d\d:\d\d$")]
+    /// <summary>Opis linii poziomu profilu z menu profilu / słabych poziomów, np. POC_02.12.2026, WEAK_HIGH_30.11.2026.</summary>
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(HIGH|LOW|POC|HB|WEAK_HIGH|WEAK_LOW|WEAK_PROFILE)_\d\d\.\d\d\.\d{4}$")]
     private static partial System.Text.RegularExpressions.Regex ProfileLevelLabel();
 
     // Miganie poziomów alarmowych: zegar działa tylko, gdy któryś poziom miga.
@@ -2308,7 +2308,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
         menu.Items.Add(new Separator());
         menu.Items.Add(new MenuItem
         {
-            Header = $"Linie cen profilu {profile.TradingDate:dd':'MM':'yy}",
+            Header = $"Linie cen profilu {profile.TradingDate:dd.MM.yyyy}",
             IsEnabled = false,
             FontWeight = FontWeights.SemiBold,
         });

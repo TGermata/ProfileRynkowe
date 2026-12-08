@@ -37,8 +37,21 @@ public static class DrawingsStore
 
     /// <summary>Wczytuje elementy wszystkich instrumentów (symbol -> elementy).</summary>
     /// <remarks>Uszkodzony plik: kopia zapasowa + komunikat i pusta lista (patrz <see cref="JsonFileStore"/>).</remarks>
-    public static Dictionary<string, InstrumentDrawings> Load(bool simulation) =>
-        JsonFileStore.Read<Dictionary<string, InstrumentDrawings>>(FilePath(simulation), JsonOptions) ?? [];
+    public static Dictionary<string, InstrumentDrawings> Load(bool simulation)
+    {
+        var drawings = JsonFileStore.Read<Dictionary<string, InstrumentDrawings>>(FilePath(simulation), JsonOptions) ?? [];
+
+        // Opisy linii poziomów w starym formacie (NAZWA_dd:MM:yy) → NAZWA_dd.MM.yyyy; zapis przy najbliższym zapisie rysunków.
+        foreach (var (symbol, d) in drawings.ToList())
+        {
+            if (d.Lines.Any(l => WeakLevel.MigrateLabel(l.Label) != l.Label))
+            {
+                drawings[symbol] = d with { Lines = [.. d.Lines.Select(l => l with { Label = WeakLevel.MigrateLabel(l.Label)! })] };
+            }
+        }
+
+        return drawings;
+    }
 
     /// <summary>Zapisuje elementy wszystkich instrumentów (atomowo; błąd zapisu jest zgłaszany, nie rzucany).</summary>
     public static void Save(Dictionary<string, InstrumentDrawings> drawings, bool simulation) =>

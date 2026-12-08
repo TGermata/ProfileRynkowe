@@ -32,7 +32,7 @@ public sealed record WeakLevelRules(int ExtremeRows, int ProfileRows, int CrossR
 /// dla WEAK_HIGH / WEAK_LOW początek okresu TPO, który drugi doszedł do skrajnego poziomu; dla WEAK_PROFILE
 /// początek okresu, w którym druga sesja doszła do poziomu poprzedniej.
 /// </summary>
-public sealed record WeakLevel(WeakLevelKind Kind, LevelSide Side, decimal Price, DateOnly TradingDate, DateTime OccurredAt)
+public sealed partial record WeakLevel(WeakLevelKind Kind, LevelSide Side, decimal Price, DateOnly TradingDate, DateTime OccurredAt)
 {
     /// <summary>Nazwa rodzaju w opisie linii.</summary>
     public string Name => Kind switch
@@ -42,15 +42,35 @@ public sealed record WeakLevel(WeakLevelKind Kind, LevelSide Side, decimal Price
         _ => "WEAK_PROFILE",
     };
 
-    /// <summary>Opis linii, np. WEAK_HIGH_02:12:26.</summary>
+    /// <summary>Opis linii, np. WEAK_HIGH_02.12.2026.</summary>
     public string Label => LabelFor(Name, TradingDate);
 
     /// <summary>Klucz poziomu (jeden poziom danego rodzaju i strony na sesję).</summary>
     public (WeakLevelKind, LevelSide, DateOnly) Key => (Kind, Side, TradingDate);
 
-    /// <summary>Opis linii poziomu profilu: NAZWA_dd:mm:yy.</summary>
+    /// <summary>Opis linii poziomu profilu: NAZWA_dd.MM.yyyy.</summary>
     public static string LabelFor(string name, DateOnly date) =>
-        $"{name}_{date.ToString("dd':'MM':'yy", System.Globalization.CultureInfo.InvariantCulture)}";
+        $"{name}_{date.ToString("dd'.'MM'.'yyyy", System.Globalization.CultureInfo.InvariantCulture)}";
+
+    /// <summary>
+    /// Opis zapisany w starym formacie (NAZWA_dd:MM:yy, np. WEAK_LOW_27:11:25) → nowy (NAZWA_dd.MM.yyyy);
+    /// inne opisy bez zmian.
+    /// </summary>
+    public static string? MigrateLabel(string? label)
+    {
+        if (label is null)
+        {
+            return null;
+        }
+
+        var match = OldLabel().Match(label);
+        return match.Success
+            ? $"{match.Groups[1].Value}_{match.Groups[2].Value}.{match.Groups[3].Value}.20{match.Groups[4].Value}"
+            : label;
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"^(HIGH|LOW|POC|HB|WEAK_HIGH|WEAK_LOW|WEAK_PROFILE)_(\d\d):(\d\d):(\d\d)$")]
+    private static partial System.Text.RegularExpressions.Regex OldLabel();
 }
 
 /// <summary>

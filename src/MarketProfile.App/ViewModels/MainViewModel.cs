@@ -1619,13 +1619,12 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
     /// <summary>
     /// Dodaje linie cen profilu (HIGH / LOW / POC) z menu podręcznego profilu – styl z ustawień, opis po prawej
-    /// „HIGH_dd:mm:yy”. Linia o tej samej cenie i opisie już istnieje → pomijana (ponowne kliknięcie nie dubluje).
+    /// „HIGH_dd.MM.yyyy”. Linia o tej samej cenie i opisie już istnieje → pomijana (ponowne kliknięcie nie dubluje).
     /// Szablonu zwykłych linii (<see cref="_lineTemplate"/>) nie zmienia.
     /// </summary>
     public void AddProfileLines(ProfileSnapshot profile, ProfileLineLevels levels)
     {
         var style = _settings.ProfileLevelLines;
-        var date = profile.TradingDate.ToString("dd':'MM':'yy", System.Globalization.CultureInfo.InvariantCulture);
 
         // Słaby, nieprzecięty szczyt / dół sesji kasowej → opis WEAK_HIGH / WEAK_LOW zamiast HIGH / LOW.
         string? WeakLabel(string name, decimal price) => name switch
@@ -1642,7 +1641,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 Color = style.Color,
                 Thickness = style.Thickness,
                 Style = LineStyle.Solid,
-                Label = WeakLabel(l.Name, l.Price) ?? $"{l.Name}_{date}",
+                Label = WeakLabel(l.Name, l.Price) ?? WeakLevel.LabelFor(l.Name, profile.TradingDate),
                 LabelPosition = LabelPosition.Right,
             })
             .Where(n => !Lines.Any(e => e.Price == n.Price && e.Label == n.Label))

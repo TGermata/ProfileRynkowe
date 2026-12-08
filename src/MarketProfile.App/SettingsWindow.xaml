@@ -528,7 +528,7 @@
                                                      ToolTip="Poziomy zapamiętane w bazie (WEAK_…) – rysowane z opisem na tle" />
                                         </Grid>
                                         <TextBlock Style="{StaticResource Hint}"
-                                                   Text="Linie dodawane z menu podręcznego profilu (prawy przycisk na profilu → „Linie cen profilu”). Opis po prawej: HIGH_dd:mm:yy, LOW_dd:mm:yy, POC_dd:mm:yy, HB_dd:mm:yy (HalfBack). Poziomy zapamiętane w bazie (słabe poziomy WEAK_…) mają opis na tle. Ctrl+Z cofa ostatnią operację na liniach. Zmiana stylu dotyczy linii dodawanych później – istniejące linie edytuje się z ich menu." />
+                                                   Text="Linie dodawane z menu podręcznego profilu (prawy przycisk na profilu → „Linie cen profilu”). Opis po prawej: HIGH_dd.mm.rrrr, LOW_dd.mm.rrrr, POC_dd.mm.rrrr, HB_dd.mm.rrrr (HalfBack). Poziomy zapamiętane w bazie (słabe poziomy WEAK_…) mają opis na tle. Ctrl+Z cofa ostatnią operację na liniach. Zmiana stylu dotyczy linii dodawanych później – istniejące linie edytuje się z ich menu." />
                                     </StackPanel>
                                 </GroupBox>
 
