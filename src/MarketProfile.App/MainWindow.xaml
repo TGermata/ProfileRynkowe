@@ -1362,6 +1362,10 @@
                     </Grid>
                 </DockPanel>
             </TabItem>
+
+            <TabItem x:Name="FundamentalsTabItem" Header="Fundamenty" Tag="fundamentals">
+                <controls:FundamentalsView />
+            </TabItem>
         </TabControl>
         </Grid>
         <!--

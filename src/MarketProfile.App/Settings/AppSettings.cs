@@ -375,6 +375,9 @@ public sealed record AppSettings
     /// <summary>Kalendarz wydarzeń rynku USA: źródła (FRED, ICS), synchronizacja, pas na wykresie TPO, alarm.</summary>
     public CalendarSettings Calendar { get; init; } = new();
 
+    /// <summary>Zakładka „Fundamenty”: kontakt dla SEC EDGAR i obserwowane spółki.</summary>
+    public FundamentalsSettings Fundamentals { get; init; } = new();
+
     /// <summary>Zakładka „Szeroki rynek”: dzienny wykres rynku szerokiego (SPX) – kolory świec i średnie kroczące.</summary>
     public BroadMarketChartStyle BroadMarketChart { get; init; } = new();
 
@@ -1250,6 +1253,22 @@ public sealed record PeriodLevelStyle
             LineStyle = kind.IsHalfback() ? LineStyle.Dashed : LineStyle.Solid,
         };
     }
+}
+
+/// <summary>Zakładka „Fundamenty” – dane spółek z USA z SEC EDGAR (darmowe), ceny z IB.</summary>
+public sealed record FundamentalsSettings
+{
+    /// <summary>
+    /// Nagłówek User-Agent wymagany przez SEC: nazwa i adres e-mail użytkownika (np. „Jan Kowalski jan@example.com”);
+    /// pusty = bez pobierania z SEC.
+    /// </summary>
+    public string SecUserAgent { get; init; } = string.Empty;
+
+    /// <summary>Obserwowane spółki (tickery jak w IB, np. „AAPL”, „BRK B”).</summary>
+    public IReadOnlyList<string> Tickers { get; init; } = ["AAPL", "MSFT", "NVDA"];
+
+    /// <summary>Ticker wybrany ostatnio w zakładce.</summary>
+    public string? SelectedTicker { get; init; }
 }
 
 /// <summary>

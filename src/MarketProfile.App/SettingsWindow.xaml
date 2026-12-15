@@ -1270,6 +1270,13 @@
                                     <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0"
                                                Text="darmowy: fred.stlouisfed.org → My Account → API Keys" />
                                 </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Kontakt dla SEC" Width="140" VerticalAlignment="Center" />
+                                    <TextBox Text="{Binding SecUserAgent}" Width="300"
+                                             ToolTip="Zakładka „Fundamenty” pobiera dane spółek z SEC EDGAR (darmowe, bez klucza).&#x0a;SEC wymaga, by każde zapytanie miało nazwę i adres e-mail pytającego, np. „Jan Kowalski jan@example.com”." />
+                                    <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0"
+                                               Text="nazwa i e-mail – wymaga tego SEC EDGAR (zakładka Fundamenty)" />
+                                </StackPanel>
                                 <CheckBox Content="Wydarzenia z reguł: święta i krótkie sesje NYSE, wygasania (3. piątek, triple witching, VIX), rolowanie ES, ISM, posiedzenia FOMC"
                                           IsChecked="{Binding CalendarIncludeRules}" Margin="4,8,4,4" />
                                 <CheckBox Content="Wyniki spółek z IB (Wall Street Horizon – wymaga subskrypcji WSH w IBKR; tylko TWS API)"

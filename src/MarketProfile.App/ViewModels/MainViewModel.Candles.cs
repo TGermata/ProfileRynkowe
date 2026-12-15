@@ -67,6 +67,10 @@ public sealed partial class MainViewModel
                 {
                     OnVolatilityTabShown();
                 }
+                else if (value == FundamentalsTab)
+                {
+                    OnFundamentalsTabShown();
+                }
             }
         }
     }
@@ -113,6 +117,10 @@ public sealed partial class MainViewModel
         else if (detached && tab == VolatilityTab)
         {
             OnVolatilityTabShown();
+        }
+        else if (detached && tab == FundamentalsTab)
+        {
+            OnFundamentalsTabShown();
         }
     }
 
