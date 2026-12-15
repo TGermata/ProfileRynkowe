@@ -1,8 +1,10 @@
-using System.Globalization;
+﻿using System.Globalization;
 using MarketProfile.App.Controls;
 using MarketProfile.App.Infrastructure;
 using MarketProfile.App.Settings;
 using MarketProfile.Core;
+using MarketProfile.Core.Fundamentals;
+using MarketProfile.DataFeed.Fundamentals;
 using MarketProfile.DataFeed.IB;
 
 namespace MarketProfile.App.ViewModels;
@@ -353,6 +355,36 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Wczytuje świece wybranego interwału z bazy (w tle) i odświeża opis.</summary>
+    private IReadOnlyList<InsiderDay> _candleInsiderMarkers = [];
+
+    /// <summary>Transakcje insiderów na wykresie D/W/M – gdy pokazywanym instrumentem jest akcja z danymi z SEC (formularze 4).</summary>
+    public IReadOnlyList<InsiderDay> CandleInsiderMarkers
+    {
+        get => _candleInsiderMarkers;
+        private set => SetProperty(ref _candleInsiderMarkers, value);
+    }
+
+    private void UpdateCandleInsiderMarkers()
+    {
+        var instrument = CandleInstrument;
+        if (!_settings.Fundamentals.InsidersOnChart || instrument.Type != InstrumentType.Stock)
+        {
+            CandleInsiderMarkers = [];
+            return;
+        }
+
+        try
+        {
+            CandleInsiderMarkers = InsiderTrades.Daily(
+                FundamentalsStore.ReadInsiderTrades(SecEdgarClient.NormalizeTicker(instrument.Symbol), DateOnly.MinValue));
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning("Fundamenty", $"insiderzy na wykresie {instrument.Symbol}: {ex.Message}");
+            CandleInsiderMarkers = [];
+        }
+    }
+
     private async Task LoadCandlesAsync()
     {
         var version = ++_candleLoadVersion;
@@ -377,6 +409,7 @@ public sealed partial class MainViewModel
 
         _candleStored = bars;
         _candleStoredSymbol = symbol;
+        UpdateCandleInsiderMarkers();
         _candleSkipped = skipped;
         UpdateLiveCandles(force: true);
     }

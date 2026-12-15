@@ -1275,6 +1275,15 @@ public sealed record FundamentalsSettings
 
     /// <summary>Ile miesięcy wstecz pobierać transakcje insiderów (formularze 4).</summary>
     public int InsiderMonths { get; init; } = 12;
+
+    /// <summary>Prawy panel zakładki: wykres ceny spółki (z insiderami i datami wyników) zamiast wykresu wyników kwartalnych.</summary>
+    public bool PriceChart { get; init; }
+
+    /// <summary>Wykres ceny spółki – świece tygodniowe (inaczej dzienne).</summary>
+    public bool PriceChartWeekly { get; init; }
+
+    /// <summary>Transakcje insiderów na wykresach ceny (zakładka „Fundamenty” i wykres D/W/M akcji).</summary>
+    public bool InsidersOnChart { get; init; } = true;
 }
 
 /// <summary>

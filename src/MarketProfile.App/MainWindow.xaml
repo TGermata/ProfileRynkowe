@@ -829,6 +829,7 @@
                                                  EmptyText="{Binding CandleEmptyText}"
                                                  RightMarginPercent="{Binding CandleRightMargin}"
                                                  EventMarkers="{Binding CandleEventMarkers}"
+                                                 InsiderMarkers="{Binding CandleInsiderMarkers}"
                                                  MarkerBrush="{Binding CandleMarkerBrush}"
                                                  SpecialMarkerBrush="{Binding CalendarSpecialBrush}" />
                 </DockPanel>

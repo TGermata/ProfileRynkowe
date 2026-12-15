@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -395,8 +395,11 @@ public sealed partial class MainViewModel
             FundamentalsEarnings.Clear();
             FundamentalsIndustryStats.Clear();
             FundamentalsPeers.Clear();
+            UpdateFundamentalsPriceChart();
             return;
         }
+
+        UpdateFundamentalsPriceChart();
 
         foreach (var quarter in FundamentalAnalysis.Quarters(row.Series, row.PriceAt, count: 24))
         {

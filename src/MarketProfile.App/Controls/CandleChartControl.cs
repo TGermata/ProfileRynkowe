@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using MarketProfile.App.Settings;
 using MarketProfile.Core;
+using MarketProfile.Core.Fundamentals;
 
 namespace MarketProfile.App.Controls;
 
@@ -110,6 +111,17 @@ public sealed class CandleChartControl : FrameworkElement
     {
         get => (IReadOnlyList<CandleEventMarker>?)GetValue(EventMarkersProperty);
         set => SetValue(EventMarkersProperty, value);
+    }
+
+    public static readonly DependencyProperty InsiderMarkersProperty = DependencyProperty.Register(
+        nameof(InsiderMarkers), typeof(IReadOnlyList<InsiderDay>), typeof(CandleChartControl),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>Transakcje insiderów (suma dnia) – trójkąty: kupno ▲ pod świecą, sprzedaż ▼ nad nią (null / puste – brak).</summary>
+    public IReadOnlyList<InsiderDay>? InsiderMarkers
+    {
+        get => (IReadOnlyList<InsiderDay>?)GetValue(InsiderMarkersProperty);
+        set => SetValue(InsiderMarkersProperty, value);
     }
 
     public static readonly DependencyProperty MarkerBrushProperty = DependencyProperty.Register(
@@ -452,6 +464,10 @@ public sealed class CandleChartControl : FrameworkElement
             DrawLine(dc, line.Pen, values, Math.Max(0, first - 1), Math.Min(bars.Count - 1, last + 1), PriceY);
         }
 
+        // Insiderzy – trójkąty nad / pod świecami (nad średnimi, żeby ich nie zasłaniały).
+        var insidersByBar = InsidersByBar(bars, first, last);
+        DrawInsiderMarkers(dc, bars, insidersByBar, PriceY);
+
         dc.Pop();
 
         // Znacznik końca wykresu (przeciągany myszą – wolne miejsce za najnowszą świecą).
@@ -468,14 +484,14 @@ public sealed class CandleChartControl : FrameworkElement
         }
 
         // Krzyż kursora i opis świecy – na osobnej warstwie: ruch myszy nie przerysowuje świec.
-        _hoverFrame = new HoverFrame(bars, style, averages, markersByBar, first, last, plotTop, plotBottom, priceBottom, plotRight);
+        _hoverFrame = new HoverFrame(bars, style, averages, markersByBar, insidersByBar, first, last, plotTop, plotBottom, priceBottom, plotRight);
         UpdateHoverLayer();
     }
 
     /// <summary>Stan ostatniego przerysowania potrzebny warstwie kursora (świece, średnie, obszary wykresu).</summary>
     private sealed record HoverFrame(
         IReadOnlyList<Bar> Bars, CandleChartAppearance Style, IReadOnlyList<(MovingAverageLine Line, decimal?[] Values)> Averages,
-        IReadOnlyDictionary<int, List<CandleEventMarker>> MarkersByBar, int First, int Last,
+        IReadOnlyDictionary<int, List<CandleEventMarker>> MarkersByBar, IReadOnlyDictionary<int, InsiderDay> InsidersByBar, int First, int Last,
         double PlotTop, double PlotBottom, double PriceBottom, double PlotRight);
 
     private HoverFrame? _hoverFrame;
@@ -524,7 +540,8 @@ public sealed class CandleChartControl : FrameworkElement
         }
 
         DrawInfo(dc, bars, hovered, f.Style, f.Averages, f.PlotRight,
-            hover is { } hoverIndex && f.MarkersByBar.TryGetValue(hoverIndex, out var hoveredEvents) ? hoveredEvents : null);
+            hover is { } hoverIndex && f.MarkersByBar.TryGetValue(hoverIndex, out var hoveredEvents) ? hoveredEvents : null,
+            hover is { } insiderIndex && f.InsidersByBar.TryGetValue(insiderIndex, out var hoveredInsiders) ? hoveredInsiders : null);
         PublishViewport(new CandleViewport(bars, Interval, _slot, _endIndex, f.First, f.Last, hover, DisplayTimeZone));
     }
 
@@ -625,7 +642,7 @@ public sealed class CandleChartControl : FrameworkElement
     /// <summary>Opis świecy u góry: data, OHLC, zmiana względem poprzedniego zamknięcia, wolumen, wartości SMA.</summary>
     private void DrawInfo(DrawingContext dc, IReadOnlyList<Bar> bars, int index, CandleChartAppearance style,
         IReadOnlyList<(MovingAverageLine Line, decimal?[] Values)> averages, double plotRight,
-        IReadOnlyList<CandleEventMarker>? events = null)
+        IReadOnlyList<CandleEventMarker>? events = null, InsiderDay? insiders = null)
     {
         var bar = bars[index];
         var change = index > 0 && bars[index - 1].Close != 0
@@ -670,6 +687,111 @@ public sealed class CandleChartControl : FrameworkElement
         {
             Part("⚑ " + string.Join(" · ", events.Select(e => e.Text)), events.Any(e => e.IsSpecial) ? SpecialMarkerBrush : MarkerBrush);
         }
+
+        if (insiders is { } d)
+        {
+            if (d.BuyCount > 0)
+            {
+                Part($"▲ insiderzy kupno {d.BuyCount} ({FormatMoney(d.BuyValue)})", InsiderBuyBrush);
+            }
+
+            if (d.SellCount > 0)
+            {
+                var planned = d.PlannedSellValue > 0 ? $", plan 10b5-1 {FormatMoney(d.PlannedSellValue)}" : "";
+                Part($"▼ insiderzy sprzedaż {d.SellCount} ({FormatMoney(d.SellValue)}{planned})", InsiderSellBrush);
+            }
+        }
+    }
+
+    // =====================================================================
+    // Insiderzy (formularze 4 SEC)
+    // =====================================================================
+
+    private static readonly Brush InsiderBuyBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x3F, 0xD0, 0x6A)));
+    private static readonly Brush InsiderSellBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0x5C, 0x5C)));
+    private static readonly Pen InsiderBuyPen = Frozen(new Pen(InsiderBuyBrush, 1.3));
+    private static readonly Pen InsiderSellPen = Frozen(new Pen(InsiderSellBrush, 1.3));
+    private static readonly Pen InsiderEdgePen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(0xC0, 0x10, 0x12, 0x16)), 1));
+
+    /// <summary>Kwota w USD skrótowo: „850 tys. $”, „12,4 mln $”, „1,2 mld $”.</summary>
+    private static string FormatMoney(double value) => Math.Abs(value) switch
+    {
+        >= 1e9 => (value / 1e9).ToString("0.0", CultureInfo.CurrentCulture) + " mld $",
+        >= 1e6 => (value / 1e6).ToString("0.0", CultureInfo.CurrentCulture) + " mln $",
+        _ => (value / 1e3).ToString("0", CultureInfo.CurrentCulture) + " tys. $",
+    };
+
+    /// <summary>Dni transakcji zsumowane na świecę (tydzień / miesiąc zbiera kilka dni).</summary>
+    private Dictionary<int, InsiderDay> InsidersByBar(IReadOnlyList<Bar> bars, int first, int last)
+    {
+        var result = new Dictionary<int, InsiderDay>();
+        if (InsiderMarkers is not { Count: > 0 } days || Interval.IsIntraday())
+        {
+            return result;
+        }
+
+        foreach (var day in days)
+        {
+            if (MarketProfile.Core.Calendar.CalendarBarIndex.Find(bars, Interval, default, day.Date, allDay: true) is { } i &&
+                i >= first && i <= last)
+            {
+                result[i] = result.TryGetValue(i, out var sum)
+                    ? new InsiderDay(sum.Date, sum.BuyCount + day.BuyCount, sum.BuyValue + day.BuyValue,
+                        sum.SellCount + day.SellCount, sum.SellValue + day.SellValue, sum.PlannedSellValue + day.PlannedSellValue)
+                    : day;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Kupno – zielony ▲ pod dołkiem świecy, sprzedaż – czerwony ▼ nad szczytem. Wielkość rośnie z wartością (log10, 1 tys. –
+    /// 1 mld $); sprzedaż wyłącznie z planów 10b5-1 – sam obrys (zaplanowana z góry, słabszy sygnał).
+    /// </summary>
+    private void DrawInsiderMarkers(DrawingContext dc, IReadOnlyList<Bar> bars, Dictionary<int, InsiderDay> byBar, Func<decimal, double> priceY)
+    {
+        if (byBar.Count == 0)
+        {
+            return;
+        }
+
+        double Size(double value) => Math.Clamp(4 + (Math.Log10(Math.Max(value, 1e3)) - 3) * 1.0, 4, 10) * Math.Clamp(_slot / 8, 0.7, 1.2);
+
+        foreach (var (i, d) in byBar)
+        {
+            var x = Math.Round(XOf(i)) + 0.5;
+            if (d.BuyCount > 0)
+            {
+                var s = Size(d.BuyValue);
+                var tip = priceY(bars[i].Low) + 3;
+                dc.DrawGeometry(InsiderBuyBrush, InsiderEdgePen, Triangle(x, tip, s, up: true));
+            }
+
+            if (d.SellCount > 0)
+            {
+                var s = Size(d.SellValue);
+                var tip = priceY(bars[i].High) - 3;
+                dc.DrawGeometry(d.OnlyPlannedSells ? null : InsiderSellBrush, d.OnlyPlannedSells ? InsiderSellPen : InsiderEdgePen,
+                    Triangle(x, tip, s, up: false));
+            }
+        }
+    }
+
+    /// <summary>Trójkąt o wierzchołku w (x, tip): ▲ (up) – podstawa niżej, ▼ – podstawa wyżej.</summary>
+    private static StreamGeometry Triangle(double x, double tip, double size, bool up)
+    {
+        var g = new StreamGeometry();
+        var baseY = up ? tip + size * 1.6 : tip - size * 1.6;
+        using (var ctx = g.Open())
+        {
+            ctx.BeginFigure(new Point(x, tip), isFilled: true, isClosed: true);
+            ctx.LineTo(new Point(x - size, baseY), isStroked: true, isSmoothJoin: false);
+            ctx.LineTo(new Point(x + size, baseY), isStroked: true, isSmoothJoin: false);
+        }
+
+        g.Freeze();
+        return g;
     }
 
     // =====================================================================

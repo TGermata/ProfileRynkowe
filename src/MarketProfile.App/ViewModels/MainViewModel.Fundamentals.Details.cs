@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.Globalization;
 using MarketProfile.App.Infrastructure;
 using MarketProfile.Core;
@@ -277,5 +277,14 @@ public sealed class EarningsReleaseView(EarningsRelease release)
         ReleaseTiming.AfterClose => "po zamknięciu",
         ReleaseTiming.DuringSession => "w trakcie sesji",
         _ => "pora nieznana",
+    };
+
+    /// <summary>Krótka nazwa pory – opis na wykresie ceny.</summary>
+    public static string ShortTimingName(ReleaseTiming timing) => timing switch
+    {
+        ReleaseTiming.BeforeOpen => "przed otw.",
+        ReleaseTiming.AfterClose => "po zamkn.",
+        ReleaseTiming.DuringSession => "w sesji",
+        _ => "",
     };
 }

@@ -1,4 +1,4 @@
-using MarketProfile.Core.Fundamentals;
+﻿using MarketProfile.Core.Fundamentals;
 using MarketProfile.DataFeed.Fundamentals;
 using Microsoft.Data.Sqlite;
 
@@ -256,5 +256,38 @@ public sealed class FundamentalsStage2Tests
             SqliteConnection.ClearAllPools();
             File.Delete(path);
         }
+    }
+
+    [Fact]
+    public void InsiderDaily_SumsOpenMarketTradesPerDay_AndSeparatesPlannedSells()
+    {
+        var d1 = new DateOnly(2026, 12, 8);
+        var d2 = new DateOnly(2026, 12, 10);
+        InsiderTrade T(DateOnly date, string code, double shares, double? price, bool plan = false) =>
+            new("acc", 1, "Owner", "Dyrektor", date, code, shares, price, code is "P" or "A" or "M", null, plan);
+
+        var days = InsiderTrades.Daily(
+        [
+            T(d2, "S", 100, 10, plan: true),
+            T(d1, "P", 50, 20),
+            T(d1, "S", 10, 30),
+            T(d1, "S", 20, 30, plan: true),
+            T(d1, "A", 1000, null),
+            T(d1, "M", 500, 5),
+            T(d1, "F", 40, 30),
+        ]);
+
+        Assert.Equal(2, days.Count);
+        Assert.Equal(d1, days[0].Date);
+        Assert.Equal(1, days[0].BuyCount);
+        Assert.Equal(1000, days[0].BuyValue, 6);
+        Assert.Equal(2, days[0].SellCount);
+        Assert.Equal(900, days[0].SellValue, 6);
+        Assert.Equal(600, days[0].PlannedSellValue, 6);
+        Assert.False(days[0].OnlyPlannedSells);
+
+        Assert.Equal(d2, days[1].Date);
+        Assert.Equal(0, days[1].BuyCount);
+        Assert.True(days[1].OnlyPlannedSells);
     }
 }
