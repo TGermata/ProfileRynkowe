@@ -164,5 +164,40 @@ public sealed class PeriodLevelsTests
         Assert.Equal("W_LAST_LOW", PeriodLevelKind.WeekLow.DefaultName());
         Assert.Equal(BarInterval.Month, PeriodLevelKind.MonthLow.Interval());
         Assert.Equal(BarInterval.Week, PeriodLevelKind.WeekHigh.Interval());
+        Assert.Equal("M_LAST_HB", PeriodLevelKind.MonthHalfback.DefaultName());
+        Assert.Equal("W_LAST_HB", PeriodLevelKind.WeekHalfback.DefaultName());
+        Assert.Equal(BarInterval.Month, PeriodLevelKind.MonthHalfback.Interval());
+        Assert.Equal(BarInterval.Week, PeriodLevelKind.WeekHalfback.Interval());
+    }
+
+    [Fact]
+    public void All_OrderedWithHalfbackBetweenHighAndLow()
+    {
+        Assert.Equal(
+            [
+                PeriodLevelKind.MonthHigh, PeriodLevelKind.MonthHalfback, PeriodLevelKind.MonthLow,
+                PeriodLevelKind.WeekHigh, PeriodLevelKind.WeekHalfback, PeriodLevelKind.WeekLow,
+            ],
+            PeriodLevels.All);
+    }
+
+    [Fact]
+    public void Halfback_IsMidpointOfPeriodBar()
+    {
+        var week = PeriodLevels.Previous(Weeks, BarInterval.Week, new DateOnly(2026, 11, 30))!.Value;
+        var month = PeriodLevels.Previous(Months, BarInterval.Month, new DateOnly(2026, 12, 10))!.Value;
+
+        Assert.Equal(112.5m, PeriodLevelKind.WeekHalfback.PriceFrom(week));
+        Assert.Equal(185m, PeriodLevelKind.MonthHalfback.PriceFrom(month));
+    }
+
+    [Fact]
+    public void Halfback_RoundedToTick()
+    {
+        var bar = At(2026, 11, 23, 120.25m, 105m); // środek 112.625
+
+        Assert.Equal(112.75m, PeriodLevelKind.WeekHalfback.PriceFrom(bar, 0.25m));
+        Assert.Equal(112.625m, PeriodLevelKind.WeekHalfback.PriceFrom(bar));
+        Assert.Equal(120.25m, PeriodLevelKind.WeekHigh.PriceFrom(bar, 0.25m));
     }
 }

@@ -557,6 +557,9 @@ public sealed record AppSettings
 
     /// <summary>Zakładki przeniesione do osobnych okien – wracają na swoje miejsca przy kolejnym uruchomieniu.</summary>
     public List<WindowLayout> DetachedTabs { get; init; } = [];
+
+    /// <summary>Zakładka wybrana w oknie głównym przy ostatnim zamknięciu (Tag zakładki, np. „volatility”; null – Profil TPO).</summary>
+    public string? SelectedTabKey { get; init; }
 }
 
 /// <summary>
@@ -1181,7 +1184,7 @@ public sealed record PeriodLevelsSettings
     public PeriodLevelStyle For(PeriodLevelKind kind) =>
         Levels.FirstOrDefault(l => l.Kind == kind) ?? PeriodLevelStyle.Default(kind);
 
-    /// <summary>Wszystkie cztery poziomy w stałej kolejności (M HIGH, M LOW, W HIGH, W LOW).</summary>
+    /// <summary>Wszystkie poziomy w stałej kolejności (M HIGH, M HB, M LOW, W HIGH, W HB, W LOW).</summary>
     [JsonIgnore]
     public IReadOnlyList<PeriodLevelStyle> Ordered => [.. Core.PeriodLevels.All.Select(For)];
 }
@@ -1232,7 +1235,10 @@ public sealed record PeriodLevelStyle
     [JsonIgnore]
     public string EffectiveLabel => string.IsNullOrWhiteSpace(Label) ? Kind.DefaultName() : Label.Trim();
 
-    /// <summary>Styl domyślny poziomu: miesiąc – fiolet 1 px, tydzień – zieleń 0.75 px; linia ciągła.</summary>
+    /// <summary>
+    /// Styl domyślny poziomu: miesiąc – fiolet 1 px, tydzień – zieleń 0.75 px; HIGH / LOW linia ciągła,
+    /// halfback (HB) – kreskowana.
+    /// </summary>
     public static PeriodLevelStyle Default(PeriodLevelKind kind)
     {
         var month = kind.Interval() == BarInterval.Month;
@@ -1241,6 +1247,7 @@ public sealed record PeriodLevelStyle
             Kind = kind,
             Color = month ? DefaultMonthColor : DefaultWeekColor,
             Thickness = month ? 1.0 : 0.75,
+            LineStyle = kind.IsHalfback() ? LineStyle.Dashed : LineStyle.Solid,
         };
     }
 }

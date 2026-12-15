@@ -67,6 +67,7 @@ public partial class MainWindow : Window
         Loaded += async (_, _) =>
         {
             RestoreDetachedTabs();
+            RestoreSelectedTab();
 
             if (Environment.GetCommandLineArgs().Contains("--autostart"))
             {

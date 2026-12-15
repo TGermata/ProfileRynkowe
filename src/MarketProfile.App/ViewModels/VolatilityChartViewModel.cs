@@ -968,6 +968,15 @@ public sealed class VolatilityChartViewModel : ObservableObject
         return true;
     }
 
+    /// <summary>Seria z listy upuszczona na podwykres – od razu wskaźnik „Seria” (bez okna; pola okna bez zmian).</summary>
+    public void AddSeriesIndicator(string expression)
+    {
+        if (SeriesFormula.TryParse(expression, out _) is { } formula)
+        {
+            AddIndicator(IndicatorKind.Formula, formula.Text, NewIndicatorPeriod, VolatilityIndicatorStyle.Line);
+        }
+    }
+
     /// <summary>Nowy wskaźnik na podwykresie (włącza podwykres; puste poziomy – domyślne dla rodzaju).</summary>
     public void AddIndicator(IndicatorKind kind, string expression, int period, VolatilityIndicatorStyle style)
     {

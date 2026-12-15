@@ -122,7 +122,7 @@ public sealed partial class MainViewModel
             period => bars.Count == 0 ? null : Indicators.SmaToday(bars, latest.TradingDate, period, latest.LastPrice),
             latest.TickSize, latest.LastPrice,
             _settings.PeriodLevels,
-            kind => (kind.Interval() == BarInterval.Month ? month : week) is { } bar ? kind.PriceFrom(bar) : null);
+            kind => (kind.Interval() == BarInterval.Month ? month : week) is { } bar ? kind.PriceFrom(bar, latest.TickSize) : null);
         SetTpoAverages(overlay);
     }
 

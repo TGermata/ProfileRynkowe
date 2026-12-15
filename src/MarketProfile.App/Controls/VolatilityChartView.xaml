@@ -179,7 +179,7 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
                 <Button x:Name="AddIndicatorButton" Content="＋ Wskaźnik" Padding="8,1" Height="22" Margin="0,0,10,0"
-                        Click="OnAddIndicatorClick" ToolTip="Dodaj wskaźnik na podwykres (albo przeciągnij serię z listy po lewej na podwykres)" />
+                        Click="OnAddIndicatorClick" ToolTip="Dodaj wskaźnik na podwykres. Seria z listy po lewej upuszczona na podwykres dodaje się od razu (jako seria)." />
                 <Popup x:Name="IndicatorPopup" PlacementTarget="{Binding ElementName=AddIndicatorButton}" StaysOpen="False">
                     <Border Background="#1E2229" BorderBrush="#5A7598" BorderThickness="1" Padding="8" Width="290">
                         <StackPanel>

@@ -222,7 +222,7 @@ public partial class MainWindow
     {
         var main = LayoutOf(this, "main");
         var tabs = _detachedWindows.Select(w => LayoutOf(w, w.Key)).ToList();
-        _viewModel.SaveWindowLayout(main, tabs);
+        _viewModel.SaveWindowLayout(main, tabs, (Tabs.SelectedItem as TabItem)?.Tag as string);
     }
 
     /// <summary>Położenie okna; dla zmaksymalizowanego / zminimalizowanego – położenie „normalne” (na tym samym monitorze).</summary>
@@ -252,6 +252,16 @@ public partial class MainWindow
         if (layout.Maximized)
         {
             SourceInitialized += (_, _) => WindowState = WindowState.Maximized;
+        }
+    }
+
+    /// <summary>Zakładka wybrana przy ostatnim zamknięciu (o ile jest w oknie głównym, a nie w osobnym oknie).</summary>
+    private void RestoreSelectedTab()
+    {
+        if (_viewModel.Settings.SelectedTabKey is { } key &&
+            TabItems.FirstOrDefault(t => Equals(t.Tag, key)) is { Visibility: Visibility.Visible } tab)
+        {
+            Tabs.SelectedItem = tab;
         }
     }
 

@@ -39,18 +39,16 @@ public partial class VolatilityChartView : UserControl
     // Okno „Dodaj wskaźnik” – stan otwarcia tylko w tym widoku (wykres bywa też w oknie na cały ekran)
     // =====================================================================
 
-    private void OpenIndicatorPopup(string? expression)
+    private void OnAddIndicatorClick(object sender, RoutedEventArgs e)
     {
         if (ChartModel is not { } chart)
         {
             return;
         }
 
-        chart.PrepareIndicatorPopup(expression);
+        chart.PrepareIndicatorPopup();
         IndicatorPopup.IsOpen = true;
     }
-
-    private void OnAddIndicatorClick(object sender, RoutedEventArgs e) => OpenIndicatorPopup(null);
 
     private void OnIndicatorPopupAddClick(object sender, RoutedEventArgs e)
     {
@@ -61,7 +59,7 @@ public partial class VolatilityChartView : UserControl
     }
 
     // =====================================================================
-    // Seria z listy upuszczona na podwykres (albo na wiersz „Podwykres:”) – okno wskaźnika z wpisaną serią.
+    // Seria z listy upuszczona na podwykres (albo na wiersz „Podwykres:”) – dodawana od razu jako wskaźnik „Seria”.
     // Poza podwykresem zdarzenie idzie dalej do pola siatki (seria na wykres główny).
     // =====================================================================
 
@@ -86,7 +84,7 @@ public partial class VolatilityChartView : UserControl
         if (over && DraggedSeries(e) is { } expression)
         {
             e.Handled = true;
-            OpenIndicatorPopup(expression);
+            ChartModel?.AddSeriesIndicator(expression);
         }
     }
 
@@ -103,7 +101,7 @@ public partial class VolatilityChartView : UserControl
         if (DraggedSeries(e) is { } expression)
         {
             e.Handled = true;
-            OpenIndicatorPopup(expression);
+            ChartModel?.AddSeriesIndicator(expression);
         }
     }
 

@@ -545,9 +545,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>Zapisuje układ okien (okno główne i zakładki w osobnych oknach) – przy zamykaniu aplikacji.</summary>
-    public void SaveWindowLayout(WindowLayout main, IReadOnlyList<WindowLayout> detachedTabs)
+    public void SaveWindowLayout(WindowLayout main, IReadOnlyList<WindowLayout> detachedTabs, string? selectedTabKey)
     {
-        _settings = _settings with { MainWindowLayout = main, DetachedTabs = [.. detachedTabs] };
+        _settings = _settings with { MainWindowLayout = main, DetachedTabs = [.. detachedTabs], SelectedTabKey = selectedTabKey };
         SettingsStore.Save(_settings);
     }
 
