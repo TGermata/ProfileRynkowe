@@ -122,6 +122,7 @@ public sealed class SettingsViewModel : ObservableObject
         LoadPeriodLevels(settings.PeriodLevels);
         LoadCalendar(settings.Calendar);
         SecUserAgent = settings.Fundamentals.SecUserAgent;
+        SecEarningsToCalendar = settings.Fundamentals.EarningsToCalendar;
         // Szeroki rynek: tylko indeksy (świece wyłącznie z sesji kasowej).
         BroadMarketSymbol = settings.BroadMarketSymbol;
         BroadMarketOptions = settings.Instruments.Concat(Instrument.BuiltIn)
@@ -367,6 +368,9 @@ public sealed class SettingsViewModel : ObservableObject
 
     /// <summary>Kontakt dla SEC EDGAR (nazwa i e-mail) – zakładka „Fundamenty”.</summary>
     public string SecUserAgent { get; set; } = string.Empty;
+
+    /// <summary>Daty wyników z SEC w kalendarzu.</summary>
+    public bool SecEarningsToCalendar { get; set; }
     public bool CalendarIncludeRules { get; set; }
     public bool CalendarIncludeEarnings { get; set; }
     public string CalendarEarningsSymbols { get; set; } = string.Empty;
@@ -2242,7 +2246,7 @@ public sealed class SettingsViewModel : ObservableObject
             TpoAverages = tpoAverages,
             PeriodLevels = periodLevels,
             Calendar = calendar,
-            Fundamentals = _original.Fundamentals with { SecUserAgent = SecUserAgent.Trim() },
+            Fundamentals = _original.Fundamentals with { SecUserAgent = SecUserAgent.Trim(), EarningsToCalendar = SecEarningsToCalendar },
             PriceAlerts = _original.PriceAlerts with { LoopMinutes = alertLoopMinutes },
             BroadMarketSymbol = broadInstrument.Symbol,
             ShowSectorStrip = ShowSectorStrip,

@@ -149,6 +149,7 @@ public sealed class ChartEventFilterViewModel : ObservableObject
         UsMarketCalendar.RulesSource => 0,
         "fred" => 1,
         CalendarSync.WshSource => 3,
+        CalendarSync.SecSourceGroup => 3,
         MarketEvent.UserSource => 4,
         _ => 2, // kalendarze ICS
     };

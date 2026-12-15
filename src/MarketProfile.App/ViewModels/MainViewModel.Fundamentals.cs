@@ -145,6 +145,10 @@ public sealed partial class MainViewModel
         row.Name = company?.Name ?? string.Empty;
         row.Series = FundamentalsStore.ReadSeries(SecEdgarClient.NormalizeTicker(row.Ticker));
         row.SetPrices(GetStore().ReadOhlcBars(row.Ticker, BarInterval.Day));
+        var ticker = SecEdgarClient.NormalizeTicker(row.Ticker);
+        var months = Math.Max(1, _settings.Fundamentals.InsiderMonths);
+        row.Trades = FundamentalsStore.ReadInsiderTrades(ticker, DateOnly.FromDateTime(DateTime.Today).AddMonths(-months));
+        row.EarningsFilings = FundamentalsStore.ReadFilings(ticker, "8-K");
         row.UpdateValuation();
         if (string.IsNullOrEmpty(row.Status) && row.Series.IsEmpty)
         {
@@ -181,6 +185,8 @@ public sealed partial class MainViewModel
         SaveFundamentalsSettings(_settings.Fundamentals with { Tickers = [.. _settings.Fundamentals.Tickers.Where(t => t != row.Ticker)] });
         var index = FundamentalsCompanies.IndexOf(row);
         FundamentalsCompanies.Remove(row);
+        GetCalendarStore().DeleteSource(CalendarSync.SecSource(row.Ticker));
+        RebuildCalendarRows();
         if (ReferenceEquals(row, _selectedFundamentalsCompany))
         {
             SelectedFundamentalsCompany = FundamentalsCompanies.ElementAtOrDefault(Math.Min(index, FundamentalsCompanies.Count - 1));
@@ -215,7 +221,8 @@ public sealed partial class MainViewModel
             {
                 var ticker = SecEdgarClient.NormalizeTicker(row.Ticker);
                 var company = FundamentalsStore.GetCompany(ticker);
-                if (!force && company?.UpdatedAt is { } updated && DateTimeOffset.UtcNow - updated < FundamentalsMaxAge)
+                // Świeże dane – bez pobierania; ale spółka bez kodu SIC nie ma jeszcze raportów (submissions, etap 2).
+                if (!force && company?.UpdatedAt is { } updated && DateTimeOffset.UtcNow - updated < FundamentalsMaxAge && company.Sic.Length > 0)
                 {
                     continue;
                 }
@@ -237,6 +244,7 @@ public sealed partial class MainViewModel
             }
 
             var priceError = await RefreshFundamentalsPricesAsync(rows, force);
+            SyncFundamentalsCalendar(rows);
             FundamentalsStatus = string.IsNullOrWhiteSpace(userAgent)
                 ? "Wpisz „Kontakt dla SEC” (nazwa i e-mail) w Ustawienia → Kalendarz – SEC EDGAR wymaga go w każdym zapytaniu."
                 : string.Join("  ·  ", new[]
@@ -290,7 +298,7 @@ public sealed partial class MainViewModel
 
         var saved = await Task.Run(() => FundamentalsStore.ReplaceValues(ticker, series, DateTimeOffset.UtcNow));
         AppLog.Info("Fundamenty", $"{ticker}: zapisano {saved} wartości z SEC EDGAR");
-        return null;
+        return await RefreshFilingsAsync(sec, ticker, company.Cik);
     }
 
     /// <summary>
@@ -381,12 +389,26 @@ public sealed partial class MainViewModel
         {
             FundamentalsLines = [];
             FundamentalsSubLines = [];
+            FundamentalsRatios.Clear();
+            FundamentalsInsiderSummary.Clear();
+            FundamentalsInsiderTrades.Clear();
+            FundamentalsEarnings.Clear();
+            FundamentalsIndustryStats.Clear();
+            FundamentalsPeers.Clear();
             return;
         }
 
         foreach (var quarter in FundamentalAnalysis.Quarters(row.Series, row.PriceAt, count: 24))
         {
             FundamentalsQuarters.Add(new FundamentalsQuarterView(quarter));
+        }
+
+        ShowFundamentalsRatios(row);
+        ShowFundamentalsInsiders(row);
+        ShowFundamentalsEarnings(row);
+        if (_fundamentalsDetailTab == FundamentalsIndustryDetailTab)
+        {
+            RunSafely(LoadIndustryAsync(row), "Fundamenty – branża");
         }
 
         static IReadOnlyList<SeriesPoint> Points(IEnumerable<(DateOnly End, double? Value)> values, double scale) =>
@@ -440,6 +462,21 @@ public sealed class FundamentalsCompanyRow(string ticker) : ObservableObject
 
     public CompanySeries Series { get; set; } = CompanySeries.Empty;
 
+    /// <summary>Transakcje insiderów z ostatnich miesięcy (od najnowszej).</summary>
+    public IReadOnlyList<InsiderTrade> Trades { get; set; } = [];
+
+    /// <summary>Raporty 8-K z wynikami (2.02).</summary>
+    public IReadOnlyList<SecFiling> EarningsFilings { get; set; } = [];
+
+    /// <summary>Publikacje wyników z reakcją ceny (od najnowszej) – wyliczane w <see cref="UpdateValuation"/>.</summary>
+    public IReadOnlyList<EarningsRelease> Releases { get; private set; } = [];
+
+    /// <summary>Szacunek następnej publikacji wyników.</summary>
+    public DateOnly? NextEarningsDate { get; private set; }
+
+    /// <summary>Ostatnia cena zamknięcia z bazy.</summary>
+    public double? LastPrice => _prices.Count > 0 ? _prices[^1].Close : null;
+
     /// <summary>Data ostatniej świecy dziennej w bazie.</summary>
     public DateOnly? LastPriceDate => _prices.Count > 0 ? _prices[^1].Date : null;
 
@@ -474,7 +511,14 @@ public sealed class FundamentalsCompanyRow(string ticker) : ObservableObject
     {
         var date = LastPriceDate ?? DateOnly.FromDateTime(DateTime.Today);
         _valuation = FundamentalAnalysis.Valuation(Series, date, _prices.Count > 0 ? _prices[^1].Close : null);
-        foreach (var name in new[] { nameof(Price), nameof(MarketCap), nameof(Pe), nameof(Ps), nameof(Pb), nameof(EvEbitda), nameof(DividendYield), nameof(LastQuarter) })
+        Releases = EarningsReleases.From(EarningsFilings, _prices);
+        NextEarningsDate = EarningsReleases.NextEstimate(Releases);
+        _insiders = InsiderTrades.Summary(Trades, DateOnly.FromDateTime(DateTime.Today), 3);
+        foreach (var name in new[]
+                 {
+                     nameof(Price), nameof(MarketCap), nameof(Pe), nameof(Ps), nameof(Pb), nameof(EvEbitda), nameof(DividendYield), nameof(LastQuarter),
+                     nameof(Insiders), nameof(InsiderSign), nameof(NextEarnings),
+                 })
         {
             OnPropertyChanged(name);
         }
@@ -488,6 +532,17 @@ public sealed class FundamentalsCompanyRow(string ticker) : ObservableObject
     public string EvEbitda => FundamentalsFormat.Number(_valuation?.EvEbitda, "0.0");
     public string DividendYield => FundamentalsFormat.Percent(_valuation?.DividendYield);
     public string LastQuarter => _valuation?.QuarterEnd is { } end ? end.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : "—";
+
+    private InsiderSummary? _insiders;
+
+    /// <summary>Saldo kupna i sprzedaży insiderów na rynku w ostatnich 3 miesiącach.</summary>
+    public string Insiders => _insiders is not { } s || s.BuyCount + s.SellCount == 0
+        ? "—"
+        : (s.Net > 0 ? "+" : string.Empty) + FundamentalsFormat.Money(s.Net);
+
+    public int InsiderSign => Math.Sign(_insiders?.Net ?? 0);
+
+    public string NextEarnings => NextEarningsDate is { } next ? "~" + next.ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : "—";
 }
 
 /// <summary>Kwartał w tabeli (tekst), z kierunkiem dynamiki do kolorowania.</summary>
@@ -520,6 +575,14 @@ public static class FundamentalsFormat
     public static string Percent(double? value, bool signed = false) => value is { } v
         ? (signed && v > 0 ? "+" : string.Empty) + (v * 100).ToString("0.0", Pl) + "%"
         : "—";
+
+    /// <summary>Wskaźnik w swoim formacie: % / krotność / dni.</summary>
+    public static string Ratio(double? value, RatioFormat format) => format switch
+    {
+        RatioFormat.Percent => Percent(value),
+        RatioFormat.Multiple => value is { } v ? v.ToString("0.00", Pl) + "x" : "—",
+        _ => value is { } d ? d.ToString("0", Pl) + " dni" : "—",
+    };
 
     /// <summary>Kwota w USD w skrócie: mld / mln.</summary>
     public static string Money(double? value) => value switch

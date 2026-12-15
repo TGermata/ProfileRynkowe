@@ -1277,6 +1277,8 @@
                                     <TextBlock Style="{StaticResource Hint}" VerticalAlignment="Center" Margin="10,0,0,0"
                                                Text="nazwa i e-mail – wymaga tego SEC EDGAR (zakładka Fundamenty)" />
                                 </StackPanel>
+                                <CheckBox Content="Daty wyników spółek z zakładki „Fundamenty” (SEC EDGAR, raporty 8-K) – historia publikacji w kalendarzu"
+                                          IsChecked="{Binding SecEarningsToCalendar}" Margin="4,6,4,0" />
                                 <CheckBox Content="Wydarzenia z reguł: święta i krótkie sesje NYSE, wygasania (3. piątek, triple witching, VIX), rolowanie ES, ISM, posiedzenia FOMC"
                                           IsChecked="{Binding CalendarIncludeRules}" Margin="4,8,4,4" />
                                 <CheckBox Content="Wyniki spółek z IB (Wall Street Horizon – wymaga subskrypcji WSH w IBKR; tylko TWS API)"

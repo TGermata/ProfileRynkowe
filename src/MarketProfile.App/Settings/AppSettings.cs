@@ -1269,6 +1269,12 @@ public sealed record FundamentalsSettings
 
     /// <summary>Ticker wybrany ostatnio w zakładce.</summary>
     public string? SelectedTicker { get; init; }
+
+    /// <summary>Daty wyników obserwowanych spółek z SEC (8-K 2.02) w kalendarzu aplikacji (źródło „SEC (wyniki)”).</summary>
+    public bool EarningsToCalendar { get; init; } = true;
+
+    /// <summary>Ile miesięcy wstecz pobierać transakcje insiderów (formularze 4).</summary>
+    public int InsiderMonths { get; init; } = 12;
 }
 
 /// <summary>

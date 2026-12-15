@@ -167,7 +167,17 @@ public static class CalendarSync
 
     /// <summary>Grupa źródła do filtrów wykresów: wszystkie publikacje FRED – „fred”, pozostałe bez zmian.</summary>
     public static string SourceGroup(string source) =>
-        source.StartsWith("fred:", StringComparison.Ordinal) ? "fred" : source;
+        source.StartsWith("fred:", StringComparison.Ordinal) ? "fred"
+        : source.StartsWith(SecSourcePrefix, StringComparison.Ordinal) ? SecSourceGroup
+        : source;
+
+    /// <summary>Daty wyników spółek z SEC EDGAR (8-K 2.02, zakładka „Fundamenty”) – źródło „sec:TICKER”.</summary>
+    public const string SecSourcePrefix = "sec:";
+
+    /// <summary>Grupa źródeł SEC w filtrach.</summary>
+    public const string SecSourceGroup = "sec";
+
+    public static string SecSource(string ticker) => SecSourcePrefix + ticker;
 
     /// <summary>Nazwa źródła do wyświetlenia.</summary>
     public static string SourceDisplayName(string source, CalendarSettings settings)
@@ -180,6 +190,11 @@ public static class CalendarSync
         if (source == UsMarketCalendar.RulesSource)
         {
             return "Reguły";
+        }
+
+        if (source == SecSourceGroup || source.StartsWith(SecSourcePrefix, StringComparison.Ordinal))
+        {
+            return "SEC (wyniki)";
         }
 
         if (source.StartsWith("fred:", StringComparison.Ordinal))
