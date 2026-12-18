@@ -122,7 +122,8 @@ public sealed class IbWebDataFeed : IMarketDataFeed, IBidAskSource, IMarketDataK
         var symbol = instrument.BrokerSymbol;
         using var json = await Session.SendAsync(HttpMethod.Get, $"/trsrv/futures?symbols={Uri.EscapeDataString(symbol)}",
             cancellationToken: cancellationToken).ConfigureAwait(false);
-        var candidates = IbWebFormats.OrderCandidates(IbWebFormats.ParseFutures(json.RootElement, symbol), instrument.ContractMonth, DateTime.UtcNow);
+        var candidates = IbWebFormats.OrderCandidates(IbWebFormats.ParseFutures(json.RootElement, symbol), instrument.ContractMonth, DateTime.UtcNow,
+            instrument.RollDays);
         if (candidates.Count == 0)
         {
             throw new InvalidOperationException(

@@ -154,7 +154,29 @@ public static class FundamentalMetrics
             result[definition.Metric] = [.. merged.Values];
         }
 
+        result[FundamentalMetric.GrossProfit] = FillGrossProfit(
+            result[FundamentalMetric.GrossProfit], result[FundamentalMetric.Revenue], result[FundamentalMetric.CostOfRevenue]);
         return new CompanySeries(result);
+    }
+
+    /// <summary>
+    /// Zysk brutto uzupełniony o kwartały, w których spółka go nie podaje, a podaje przychody i koszt sprzedaży
+    /// (przychody − koszt sprzedaży, <see cref="PeriodValue.Derived"/>). Zysk brutto z raportu ma pierwszeństwo.
+    /// </summary>
+    public static IReadOnlyList<PeriodValue> FillGrossProfit(
+        IReadOnlyList<PeriodValue> grossProfit, IReadOnlyList<PeriodValue> revenue, IReadOnlyList<PeriodValue> costOfRevenue)
+    {
+        var merged = new SortedDictionary<DateOnly, PeriodValue>(grossProfit.ToDictionary(v => v.End));
+        var revenueByEnd = revenue.ToDictionary(v => v.End);
+        foreach (var cost in costOfRevenue)
+        {
+            if (!merged.ContainsKey(cost.End) && revenueByEnd.TryGetValue(cost.End, out var sales))
+            {
+                merged[cost.End] = new PeriodValue(cost.End, sales.Value - cost.Value, true);
+            }
+        }
+
+        return [.. merged.Values];
     }
 
     /// <summary>Kwartały z faktów o czasie trwania: bezpośrednie (80–100 dni) i – gdy <paramref name="additive"/> – wyliczone z narastających.</summary>

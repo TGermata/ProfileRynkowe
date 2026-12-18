@@ -55,6 +55,16 @@ public sealed class FundamentalsStage2Tests
         """;
 
     [Fact]
+    public void Ratios_AllHaveFormulaAndDescription()
+    {
+        Assert.All(FundamentalRatios.All, r =>
+        {
+            Assert.False(string.IsNullOrWhiteSpace(r.Formula), r.Name);
+            Assert.False(string.IsNullOrWhiteSpace(r.Description), r.Name);
+        });
+    }
+
+    [Fact]
     public void ParseSubmissions_ReadsSicAndFilings()
     {
         var result = SecEdgarClient.ParseSubmissions(Submissions).Value!;

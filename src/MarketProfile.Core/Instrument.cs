@@ -71,8 +71,21 @@ public sealed record Instrument
     public TimeOnly NightStart { get; init; } = new(18, 0);
     public TimeOnly NightEnd { get; init; } = new(9, 30);
 
-    /// <summary>Miesiąc kontraktu futures RRRRMM (puste = najbliższy niewygasły).</summary>
+    /// <summary>Miesiąc kontraktu futures RRRRMM (puste = kontrakt ciągły: bieżący według rolowania).</summary>
     public string ContractMonth { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Futures: ile dni przed wygaśnięciem przechodzimy na następny kontrakt (rolowanie). Null = wartość domyślna
+    /// symbolu (<see cref="DefaultRollDays"/>: ES / NQ / YM / RTY – 8 dni, reguła CME), 0 = kontrakt do dnia wygaśnięcia.
+    /// </summary>
+    public int? RollDaysBeforeExpiry { get; init; }
+
+    /// <summary>Dni rolowania w użyciu: ustawione przy instrumencie albo domyślne dla symbolu.</summary>
+    public int RollDays => RollDaysBeforeExpiry ?? DefaultRollDays(Symbol);
+
+    /// <summary>Domyślne rolowanie: kontrakty indeksowe CME/CBOT (ES, NQ, YM, RTY i mikro) – 8 dni przed wygaśnięciem.</summary>
+    public static int DefaultRollDays(string symbol) =>
+        symbol.ToUpperInvariant() is "ES" or "NQ" or "YM" or "RTY" or "MES" or "MNQ" or "MYM" or "M2K" ? 8 : 0;
 
     /// <summary>
     /// Kod produktu na stronie CME (np. 133 = ES) – do pobierania ceny rozliczeniowej (SETTLE).

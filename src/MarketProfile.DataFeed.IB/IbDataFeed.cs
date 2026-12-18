@@ -21,7 +21,8 @@ namespace MarketProfile.DataFeed.IB;
 /// Klasa korzysta z typów biblioteki TWS API – przed jej użyciem trzeba wywołać <see cref="IbApiLoader.Use"/>.
 /// Aplikacja niczego nie kupuje ani nie sprzedaje – używane są wyłącznie zapytania o dane.
 /// </summary>
-public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskSource, IMarketDataKindSource, IGapBarsSource
+public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskSource, IMarketDataKindSource, IGapBarsSource,
+    IContinuousFutureSource
 {
     // Identyfikatory zapytań.
     private const int ContractRequestId = 1;
@@ -60,6 +61,11 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     private Contract? _contract;          // kontrakt zwrócony przez TWS (nazwa, data wygaśnięcia)
     private ContractDetails? _details;    // szczegóły kontraktu (tick, strefa czasowa, godziny handlu)
     private Contract? _requestContract;   // ten sam kontrakt wskazany przez ConId – używany w zapytaniach o dane
+
+    // Futures bez podanego miesiąca – kontrakt ciągły z rolowaniem: harmonogram kontraktów (także wygasłych)
+    // i ich ConId; historia z danego czasu pochodzi z kontraktu aktywnego w tym czasie (ceny bez korekty).
+    private IReadOnlyList<FuturesPeriod> _schedule = [];
+    private readonly Dictionary<string, Contract> _periodContracts = new(StringComparer.Ordinal);
     private bool _liveStarted;
     private volatile bool _disconnecting;   // rozłączamy się sami – zamknięcie połączenia nie jest awarią
 
@@ -156,6 +162,12 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     /// <summary>Data wygaśnięcia wybranego kontraktu (RRRRMMDD).</summary>
     public string? ContractExpiry => _contract?.LastTradeDateOrContractMonth;
 
+    /// <inheritdoc />
+    public IReadOnlyList<FuturesPeriod> ContractSchedule => _schedule;
+
+    /// <inheritdoc />
+    public FuturesPeriod? CurrentPeriod => _schedule.FirstOrDefault(p => p.Contract.LocalSymbol == _contract?.LocalSymbol);
+
     public event EventHandler<Tick>? TickReceived;
 
     /// <inheritdoc />
@@ -234,6 +246,7 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
         await WaitAsync(_connected.Task, TimeSpan.FromSeconds(10), "TWS nie potwierdził połączenia", cancellationToken);
 
         // 3. Wyszukanie kontraktu (futures / akcja / indeks).
+        _contracts.Clear();
         _client.reqContractDetails(ContractRequestId, BuildQuery(instrument));
         await WaitAsync(_contractsDone.Task, TimeSpan.FromSeconds(15), "TWS nie zwrócił kontraktu", cancellationToken);
 
@@ -248,8 +261,9 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
         // Sprawdzone w praktyce: z pełnym obiektem kontraktu zwróconym przez TWS (wersja API 10.45)
         // strumień notowań nie przychodzi wcale, a z ConId + giełda – działa poprawnie.
         _requestContract = new Contract { ConId = _contract.ConId, Exchange = _contract.Exchange };
+        BuildSchedule(instrument, _contracts.ToList());
 
-        var expiry = instrument.Type == InstrumentType.Future ? $" (wygasa {_contract.LastTradeDateOrContractMonth})" : string.Empty;
+        var expiry = instrument.Type == InstrumentType.Future ? $" (wygasa {_contract.LastTradeDateOrContractMonth}{RollText(instrument)})" : string.Empty;
         Status($"IB: połączono, kontrakt {ContractName}{expiry}, dane {_settings.DataTypeName}");
 
         // Kontrola wielkości ticka – inna niż w definicji instrumentu oznacza źle zaokrąglane ceny i wiersze TPO.
@@ -304,6 +318,10 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
                 {
                     contract.LastTradeDateOrContractMonth = instrument.ContractMonth.Trim();
                 }
+                else
+                {
+                    contract.IncludeExpired = true; // kontrakt ciągły – wygasłe kontrakty do historii sprzed rolowania
+                }
 
                 break;
         }
@@ -312,8 +330,9 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     }
 
     /// <summary>
-    /// Wybór kontraktu z odpowiedzi TWS: dla futures najbliższy niewygasły (front month; jeśli podano miesiąc,
-    /// TWS zwraca już tylko kontrakty z tego miesiąca), dla akcji i indeksów – pierwszy znaleziony.
+    /// Wybór kontraktu z odpowiedzi TWS: dla futures bez miesiąca – kontrakt bieżący według rolowania
+    /// (<see cref="FuturesRoll.Choose"/>: ES przechodzi na następny kontrakt 8 dni przed wygaśnięciem); z podanym miesiącem –
+    /// niewygasły z tego miesiąca; dla akcji i indeksów – pierwszy znaleziony.
     /// </summary>
     private static ContractDetails? ChooseContract(Instrument instrument, IReadOnlyList<ContractDetails> details)
     {
@@ -322,11 +341,62 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
             return details.FirstOrDefault();
         }
 
+        if (string.IsNullOrWhiteSpace(instrument.ContractMonth))
+        {
+            var chosen = FuturesRoll.Choose(Futures(details), DateTimeOffset.UtcNow, instrument.RollDays);
+            return chosen is null ? null : details.FirstOrDefault(d => d.Contract.LocalSymbol == chosen.LocalSymbol);
+        }
+
         var today = DateTime.UtcNow.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
         return details
             .Where(d => string.CompareOrdinal(d.Contract.LastTradeDateOrContractMonth ?? string.Empty, today) >= 0)
             .OrderBy(d => d.Contract.LastTradeDateOrContractMonth, StringComparer.Ordinal)
             .FirstOrDefault();
+    }
+
+    private static IEnumerable<FuturesContract> Futures(IEnumerable<ContractDetails> details) => details
+        .Select(d => (d.Contract.LocalSymbol, Expiry: FuturesRoll.ParseExpiry(d.Contract.LastTradeDateOrContractMonth)))
+        .Where(c => c.Expiry is not null && !string.IsNullOrEmpty(c.LocalSymbol))
+        .Select(c => new FuturesContract(c.LocalSymbol, c.Expiry!.Value));
+
+    /// <summary>Harmonogram kontraktów (kontrakt ciągły) – pusty dla akcji, indeksów i futures z podanym miesiącem.</summary>
+    private void BuildSchedule(Instrument instrument, IReadOnlyList<ContractDetails> details)
+    {
+        _periodContracts.Clear();
+        _schedule = [];
+        if (instrument.Type != InstrumentType.Future || !string.IsNullOrWhiteSpace(instrument.ContractMonth))
+        {
+            return;
+        }
+
+        foreach (var d in details.Where(d => !string.IsNullOrEmpty(d.Contract.LocalSymbol)))
+        {
+            // Kontrakt wygasły – zapytania o historię tylko z IncludeExpired.
+            _periodContracts[d.Contract.LocalSymbol] = new Contract { ConId = d.Contract.ConId, Exchange = d.Contract.Exchange, IncludeExpired = true };
+        }
+
+        // Kontrakty po bieżącym (dalsze miesiące) nie są potrzebne – harmonogram kończy się na bieżącym (bez końca).
+        var current = FuturesRoll.ParseExpiry(_contract?.LastTradeDateOrContractMonth);
+        _schedule = FuturesRoll.Schedule(Futures(details).Where(c => current is null || c.Expiry <= current), instrument.RollDays);
+        if (_contract?.LocalSymbol is { } local)
+        {
+            _periodContracts[local] = _requestContract!; // bieżący – jak dotąd (ConId + giełda)
+        }
+    }
+
+    private string RollText(Instrument instrument) =>
+        CurrentPeriod is { } p && instrument.RollDays > 0
+            ? $", rolowanie {FuturesRoll.RollDate(p.Contract.Expiry, instrument.RollDays):dd.MM.yyyy}"
+            : string.Empty;
+
+    /// <summary>Kontrakt aktywny w chwili <paramref name="time"/> (kontrakt ciągły) – albo wybrany kontrakt.</summary>
+    private Contract ContractAt(DateTimeOffset time)
+    {
+        var contract = _requestContract ?? throw new InvalidOperationException("Najpierw wywołaj ConnectAsync.");
+        return FuturesRoll.PeriodAt(_schedule, time) is { } period &&
+               _periodContracts.TryGetValue(period.Contract.LocalSymbol, out var periodContract)
+            ? periodContract
+            : contract;
     }
 
     // =====================================================================
@@ -352,8 +422,9 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     /// </summary>
     private async Task<IReadOnlyList<Bar>> LoadHistoryAsync(DateTimeOffset? end, int totalDays, CancellationToken cancellationToken)
     {
-        var contract = _requestContract ?? throw new InvalidOperationException("Najpierw wywołaj ConnectAsync.");
+        _ = _requestContract ?? throw new InvalidOperationException("Najpierw wywołaj ConnectAsync.");
         var collected = new SortedDictionary<DateTimeOffset, Bar>();
+        var endTime = end ?? DateTimeOffset.UtcNow;
 
         // Dłuższą historię pobieramy partiami po maks. 10 dni, cofając się w czasie:
         // pierwsza partia kończy się w "end" (lub teraz), każda kolejna – na początku poprzedniej.
@@ -366,7 +437,19 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
         {
             var days = Math.Min(remaining, MaxDaysPerHistoryRequest);
             part++;
-            Status($"IB: pobieranie historii – część {part} ({days} dni, świece 1 min, łącznie {totalDays} dni)...");
+
+            // Kontrakt ciągły: partia z kontraktu aktywnego w jej czasie i nie dalej niż do początku jego okresu
+            // (wcześniejsze minuty – z poprzedniego kontraktu, w kolejnej partii; ceny bez korekty).
+            var period = FuturesRoll.PeriodAt(_schedule, endTime.AddTicks(-1));
+            var contract = ContractAt(endTime.AddTicks(-1));
+            DateTimeOffset? boundary = period?.From is { } from && endTime - TimeSpan.FromDays(days) < from ? from : null;
+            if (boundary is { } b)
+            {
+                days = Math.Max(1, (int)Math.Ceiling((endTime - b).TotalDays));
+            }
+
+            var contractText = period is null ? string.Empty : $", {period.Contract.LocalSymbol}";
+            Status($"IB: pobieranie historii – część {part} ({days} dni, świece 1 min{contractText}, łącznie {totalDays} dni)...");
 
             var (chunk, error) = await RequestHistoryChunkAsync(contract, endText, days, cancellationToken);
             if (chunk is null)
@@ -375,18 +458,26 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
                 break; // błąd lub brak uprawnień – zostajemy przy tym, co już pobrano
             }
 
-            foreach (var bar in chunk)
+            foreach (var bar in chunk.Where(bar => boundary is not { } limit || bar.Time >= limit))
             {
                 collected[bar.Time] = bar;
             }
 
-            if (chunk.Count == 0)
+            remaining -= days;
+            if (boundary is { } edge)
+            {
+                endTime = edge; // dalej – poprzedni kontrakt
+            }
+            else if (chunk.Count == 0)
             {
                 break; // brak starszych danych
             }
+            else
+            {
+                endTime = chunk.Min(bar => bar.Time);
+            }
 
-            remaining -= days;
-            endText = chunk.Min(b => b.Time).UtcDateTime.ToString("yyyyMMdd-HH:mm:ss", CultureInfo.InvariantCulture);
+            endText = endTime.UtcDateTime.ToString("yyyyMMdd-HH:mm:ss", CultureInfo.InvariantCulture);
         }
 
         if (collected.Count == 0 && lastError is not null)
@@ -504,7 +595,7 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     /// </summary>
     public async Task<OhlcPage> GetIntradayBarsAsync(DateTimeOffset? end, string duration, CancellationToken cancellationToken = default)
     {
-        var contract = _requestContract ?? throw new InvalidOperationException("Najpierw wywołaj ConnectAsync.");
+        var contract = ContractAt(end ?? DateTimeOffset.UtcNow);
         var endText = end is { } e ? e.UtcDateTime.ToString("yyyyMMdd-HH:mm:ss", CultureInfo.InvariantCulture) : string.Empty;
         Status($"IB: pobieranie świec 30 min ({duration}{(end is { } t ? $" do {t.ToLocalTime():yyyy-MM-dd HH:mm}" : string.Empty)})...");
         return await RequestOhlcAsync(contract, endText, duration, "30 mins", useRth: 1, formatDate: 2, cancellationToken);
@@ -984,7 +1075,7 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     private async Task<List<Tick>> RequestTicksAsync(DateTimeOffset? start, DateTimeOffset? end, CancellationToken cancellationToken,
         TimeSpan? timeout = null)
     {
-        var contract = _requestContract ?? throw new InvalidOperationException("Najpierw wywołaj ConnectAsync.");
+        var contract = ContractAt(start ?? end ?? DateTimeOffset.UtcNow);
         _historicalTicks.Clear();
         _ticksError = null;
         _ticksPacing = false;
@@ -1374,7 +1465,7 @@ public sealed class IbDataFeed : IMarketDataFeed, IConnectionLossAware, IBidAskS
     /// <summary>Świece 1-min z [from, to) – jedno zapytanie kończące się w <paramref name="to"/>.</summary>
     private async Task<(IReadOnlyList<Bar> Bars, string? Error)> FetchGapBarsAsync(DateTimeOffset from, DateTimeOffset to)
     {
-        var contract = _requestContract ?? throw new InvalidOperationException("Najpierw wywołaj ConnectAsync.");
+        var contract = ContractAt(to.AddTicks(-1));
         var days = Math.Max(1, (int)Math.Ceiling((to - from).TotalDays));
         var endText = to.UtcDateTime.ToString("yyyyMMdd-HH:mm:ss", CultureInfo.InvariantCulture);
         var (bars, error) = await RequestHistoryChunkAsync(contract, endText, days, CancellationToken.None).ConfigureAwait(false);

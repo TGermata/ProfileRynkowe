@@ -13,7 +13,7 @@ namespace MarketProfile.App.Controls;
 /// </summary>
 public partial class VolatilityChartView : UserControl
 {
-    /// <summary>Format danych przeciągania wykresu (numer pola) – obsługa upuszczenia w MainWindow.</summary>
+    /// <summary>Format danych przeciągania wykresu (model wykresu) – obsługa upuszczenia w ChartGridView.</summary>
     public const string ChartDragFormat = "MarketProfile.Volatility.Chart";
 
     /// <summary>Format danych przeciągania serii z listy po lewej (wyrażenie: indeks albo formuła).</summary>
@@ -230,6 +230,6 @@ public partial class VolatilityChartView : UserControl
         }
 
         _moveStart = null;
-        DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(ChartDragFormat, chart.Config.Cell), DragDropEffects.Move);
+        DragDrop.DoDragDrop((DependencyObject)sender, new DataObject(ChartDragFormat, chart), DragDropEffects.Move);
     }
 }

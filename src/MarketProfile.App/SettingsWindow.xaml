@@ -217,7 +217,11 @@
                                     <TextBlock Grid.Row="3" Text="Miesiąc kontraktu" />
                                     <StackPanel Grid.Row="3" Grid.Column="1" Orientation="Horizontal">
                                         <TextBox Text="{Binding ContractMonth}" />
-                                        <TextBlock Style="{StaticResource Hint}" Text="futures: RRRRMM, puste = najbliższy" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="futures: RRRRMM, puste = ciągły z rolowaniem;" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="rolowanie" Margin="8,0,4,0" />
+                                        <TextBox Text="{Binding RollDays}" Width="40"
+                                                 ToolTip="Ile dni przed wygaśnięciem przejść na następny kontrakt (ES/NQ/YM/RTY: 8 – reguła CME).&#x0a;Puste = domyślne dla symbolu, 0 = kontrakt do dnia wygaśnięcia." />
+                                        <TextBlock Style="{StaticResource Hint}" Text="dni przed wygaśnięciem" />
                                     </StackPanel>
 
                                     <TextBlock Grid.Row="4" Text="Kod produktu CME" />
@@ -672,7 +676,7 @@
                                             <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal">
                                                 <ComboBox Width="200" ItemsSource="{Binding VolumeModes}" DisplayMemberPath="Value"
                                                           SelectedValuePath="Key" SelectedValue="{Binding VolumeMode}" />
-                                                <TextBlock Style="{StaticResource Hint}" Text="to samo co „Wolumen” na pasku narzędzi" />
+                                                <TextBlock Style="{StaticResource Hint}" Text="to samo co „Wolumen” na pasku Profilu TPO" />
                                             </StackPanel>
 
                                             <TextBlock Grid.Row="1" Text="Odległość od profilu TPO (px)" />

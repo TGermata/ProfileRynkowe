@@ -359,33 +359,30 @@ public sealed class VolatilityPriceLineItem(VolatilityPriceLineConfig config, Vo
 /// </summary>
 public sealed class VolatilityChartViewModel : ObservableObject
 {
-    private readonly Func<IReadOnlySet<string>, BarInterval, Task<IReadOnlyDictionary<string, IReadOnlyList<SeriesPoint>>>> _load;
+    private readonly ISeriesSource _source;
     private readonly Action _save;
     private IReadOnlyList<SeriesLine> _lines = [];
     private string _emptyText = "Wczytywanie...";
     private int _loadVersion;
     private IReadOnlyList<ChartMarker> _markerViews = [];
     private VolatilityMarkerItem? _selectedMarker;
-    private readonly Func<IEnumerable<string>> _expressionOptions;
     private IReadOnlyList<SeriesLine> _subLines = [];
     private IReadOnlyList<double> _subLevels = [];
     private IReadOnlyList<ChartTimeLine> _timeLineViews = [];
     private IReadOnlyList<ChartPriceLine> _priceLineViews = [];
     private VolatilityLineItem? _selectedLine;
     private IndicatorKind _newIndicatorKind = IndicatorKind.Rsi;
-    private string _newIndicatorExpression = "VIX";
+    private string _newIndicatorExpression;
     private int _newIndicatorPeriod = 14;
     private bool _newIndicatorArea;
     private string? _newIndicatorError;
 
-    public VolatilityChartViewModel(VolatilityChartConfig config,
-        Func<IReadOnlySet<string>, BarInterval, Task<IReadOnlyDictionary<string, IReadOnlyList<SeriesPoint>>>> load,
-        Action save, Action<VolatilityChartViewModel> remove, Func<IEnumerable<string>> expressionOptions)
+    public VolatilityChartViewModel(VolatilityChartConfig config, ISeriesSource source, Action save, Action<VolatilityChartViewModel> remove)
     {
         Config = config;
-        _load = load;
+        _source = source;
         _save = save;
-        _expressionOptions = expressionOptions;
+        _newIndicatorExpression = source.DefaultExpression;
         Series = [.. config.Series.Select(s => new VolatilitySeriesItem(s, this))];
         Markers = [.. config.Markers.Select(m => new VolatilityMarkerItem(m, this))];
         _markerViews = [.. Markers.Select(m => m.ToChartMarker())];
@@ -407,9 +404,17 @@ public sealed class VolatilityChartViewModel : ObservableObject
         });
         if (!CanIntraday)
         {
-            Config.Interval = BarInterval.Day;
+            Config.Interval = source.BaseInterval;
+        }
+
+        if (!source.Ranges.Any(r => r.Key == Config.Range))
+        {
+            Config.Range = source.DefaultRange;
         }
     }
+
+    /// <summary>Źródło serii wykresu (symbole, dane).</summary>
+    public ISeriesSource Source => _source;
 
     public VolatilityChartConfig Config { get; }
 
@@ -435,7 +440,7 @@ public sealed class VolatilityChartViewModel : ObservableObject
         get => Config.Interval == BarInterval.Minutes30;
         set
         {
-            var interval = value && CanIntraday ? BarInterval.Minutes30 : BarInterval.Day;
+            var interval = value && CanIntraday ? BarInterval.Minutes30 : _source.BaseInterval;
             if (interval != Config.Interval)
             {
                 Config.Interval = interval;
@@ -449,9 +454,11 @@ public sealed class VolatilityChartViewModel : ObservableObject
     public BarInterval Interval => Config.Interval;
 
     /// <summary>30 min tylko, gdy wszystkie symbole serii mają świece 30 min (SPX, VIX, VVIX).</summary>
-    public bool CanIntraday => Series.Select(s => s.Expression).Concat(Indicators.Select(i => i.Config.Expression))
-        .All(expression => SeriesFormula.TryParse(expression, out _) is { } f &&
-            f.Symbols.All(symbol => Instrument.AnalysisIndices.Any(i => i.Instrument.Symbol == symbol && i.Intraday)));
+    public bool CanIntraday => _source.HasIntraday && Series.Select(s => s.Expression).Concat(Indicators.Select(i => i.Config.Expression))
+        .All(expression => _source.Parse(expression, out _) is { } f && f.Symbols.All(_source.SupportsIntraday));
+
+    /// <summary>Przycisk „30 min” na pasku – tylko gdy źródło ma świece 30 min.</summary>
+    public bool HasIntraday => _source.HasIntraday;
 
     public bool IsNormalized
     {
@@ -469,12 +476,8 @@ public sealed class VolatilityChartViewModel : ObservableObject
         }
     }
 
-    /// <summary>Zakresy czasu do wyboru (wartość – opis).</summary>
-    public static IReadOnlyList<KeyValuePair<VolatilityRange, string>> RangeOptions { get; } =
-    [
-        new(VolatilityRange.Month1, "1 mies."), new(VolatilityRange.Month3, "3 mies."), new(VolatilityRange.Month6, "6 mies."),
-        new(VolatilityRange.Year1, "1 rok"), new(VolatilityRange.Year5, "5 lat"), new(VolatilityRange.All, "Całość"),
-    ];
+    /// <summary>Zakresy czasu do wyboru (wartość – opis) – zależne od źródła.</summary>
+    public IReadOnlyList<KeyValuePair<VolatilityRange, string>> RangeOptions => _source.Ranges;
 
     /// <summary>Zakres czasu od najnowszego punktu wstecz.</summary>
     public VolatilityRange SelectedRange
@@ -898,7 +901,7 @@ public sealed class VolatilityChartViewModel : ObservableObject
 
     /// <summary>Serie do wyboru we wskaźniku: serie wykresu, indeksy i formuły z panelu (można też wpisać formułę).</summary>
     public IReadOnlyList<string> ExpressionOptions =>
-        [.. Series.Select(s => s.Expression).Concat(_expressionOptions()).Distinct(StringComparer.OrdinalIgnoreCase)];
+        [.. Series.Select(s => s.Expression).Concat(_source.ExpressionOptions).Distinct(StringComparer.OrdinalIgnoreCase)];
 
     public IndicatorKind NewIndicatorKind
     {
@@ -956,7 +959,7 @@ public sealed class VolatilityChartViewModel : ObservableObject
     /// <summary>Dodaje wskaźnik z pól okna; false – błąd formuły (w <see cref="NewIndicatorError"/>), okno zostaje.</summary>
     public bool TryAddIndicatorFromPopup()
     {
-        if (SeriesFormula.TryParse(NewIndicatorExpression, out var error) is not { } formula)
+        if (_source.Parse(NewIndicatorExpression, out var error) is not { } formula)
         {
             NewIndicatorError = error;
             return false;
@@ -971,7 +974,7 @@ public sealed class VolatilityChartViewModel : ObservableObject
     /// <summary>Seria z listy upuszczona na podwykres – od razu wskaźnik „Seria” (bez okna; pola okna bez zmian).</summary>
     public void AddSeriesIndicator(string expression)
     {
-        if (SeriesFormula.TryParse(expression, out _) is { } formula)
+        if (_source.Parse(expression, out _) is { } formula)
         {
             AddIndicator(IndicatorKind.Formula, formula.Text, NewIndicatorPeriod, VolatilityIndicatorStyle.Line);
         }
@@ -1041,9 +1044,9 @@ public sealed class VolatilityChartViewModel : ObservableObject
     private void AfterSeriesChanged()
     {
         OnPropertyChanged(nameof(CanIntraday));
-        if (!CanIntraday && Config.Interval != BarInterval.Day)
+        if (!CanIntraday && Config.Interval != _source.BaseInterval)
         {
-            Config.Interval = BarInterval.Day;
+            Config.Interval = _source.BaseInterval;
             OnPropertyChanged(nameof(IsIntraday));
             OnPropertyChanged(nameof(Interval));
         }
@@ -1076,12 +1079,12 @@ public sealed class VolatilityChartViewModel : ObservableObject
         {
             Lines = [];
             SubLines = [];
-            EmptyText = "Przeciągnij tu serię z listy po lewej (indeks albo formułę)";
+            EmptyText = "Przeciągnij tu serię albo formułę z listy po lewej";
             return;
         }
 
-        var formulas = items.Select(s => (Item: s, Formula: SeriesFormula.TryParse(s.Expression, out var error), Error: error)).ToList();
-        var indicatorFormulas = indicators.Select(i => (Config: i, Formula: SeriesFormula.TryParse(i.Expression, out _))).ToList();
+        var formulas = items.Select(s => (Item: s, Formula: _source.Parse(s.Expression, out var error), Error: error)).ToList();
+        var indicatorFormulas = indicators.Select(i => (Config: i, Formula: _source.Parse(i.Expression, out _))).ToList();
         var symbols = formulas.Where(f => f.Formula is not null).SelectMany(f => f.Formula!.Symbols)
             .Concat(indicatorFormulas.Where(f => f.Formula is not null).SelectMany(f => f.Formula!.Symbols))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -1091,7 +1094,7 @@ public sealed class VolatilityChartViewModel : ObservableObject
         IReadOnlyDictionary<string, IReadOnlyList<SeriesPoint>> data;
         try
         {
-            data = await _load(symbols, interval);
+            data = await _source.LoadAsync(symbols, interval);
         }
         catch (Exception ex)
         {
@@ -1111,13 +1114,14 @@ public sealed class VolatilityChartViewModel : ObservableObject
                 .Select(f => (f.Item, Points: f.Formula?.Evaluate(data) ?? []))
                 .ToList();
             var newest = evaluated.SelectMany(e => e.Points).Select(p => p.Time).DefaultIfEmpty().Max();
-            var from = range switch
+            var from = newest == default ? DateTimeOffset.MinValue : range switch // bez punktów – nie ma czego przycinać
             {
                 VolatilityRange.Month1 => newest.AddMonths(-1),
                 VolatilityRange.Month3 => newest.AddMonths(-3),
                 VolatilityRange.Month6 => newest.AddMonths(-6),
                 VolatilityRange.Year1 => newest.AddYears(-1),
                 VolatilityRange.Year5 => newest.AddYears(-5),
+                VolatilityRange.Year10 => newest.AddYears(-10),
                 _ => DateTimeOffset.MinValue,
             };
             var main = evaluated
@@ -1146,8 +1150,6 @@ public sealed class VolatilityChartViewModel : ObservableObject
         var missing = symbols.Where(s => !data.TryGetValue(s, out var points) || points.Count == 0).Order().ToList();
         Lines = lines;
         SubLines = subLines;
-        EmptyText = missing.Count > 0
-            ? $"Brak danych {string.Join(", ", missing)} ({interval.DisplayName()}) – pobierają się w tle po połączeniu z IB"
-            : "Brak wspólnych dat serii";
+        EmptyText = missing.Count > 0 ? _source.MissingText(missing, interval) : "Brak wspólnych dat serii";
     }
 }

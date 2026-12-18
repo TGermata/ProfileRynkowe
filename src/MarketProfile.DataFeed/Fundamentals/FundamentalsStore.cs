@@ -82,6 +82,27 @@ public sealed class FundamentalsStore
                 name TEXT NOT NULL,
                 PRIMARY KEY (sic, cik)
             );
+            CREATE TABLE IF NOT EXISTS fund_listed (
+                ticker   TEXT PRIMARY KEY, -- zapis SEC (klasa akcji po myślniku, np. BRK-B)
+                cik      INTEGER NOT NULL,
+                name     TEXT NOT NULL,
+                exchange TEXT NOT NULL     -- NYSE, Nasdaq, CBOE, OTC albo pusty
+            );
+            CREATE INDEX IF NOT EXISTS ix_fund_sic_companies_cik ON fund_sic_companies (cik);
+            CREATE TABLE IF NOT EXISTS fund_sic_codes (
+                sic    TEXT PRIMARY KEY,   -- kod SIC, np. 3674
+                office TEXT NOT NULL,      -- biuro SEC (np. Office of Technology)
+                title  TEXT NOT NULL       -- opis branży (ang.)
+            );
+            CREATE TABLE IF NOT EXISTS fund_peers (
+                sic        TEXT NOT NULL,     -- kod SIC branży
+                ticker     TEXT NOT NULL,     -- konkurent (zapis SEC), dane w fund_companies / fund_values
+                cik        INTEGER NOT NULL,
+                name       TEXT NOT NULL,
+                rank       INTEGER NOT NULL,  -- 1 = największe przychody kwartału
+                updated_at TEXT NOT NULL,     -- UTC, ISO 8601
+                PRIMARY KEY (sic, ticker)
+            );
             CREATE TABLE IF NOT EXISTS fund_meta (
                 key        TEXT PRIMARY KEY,  -- np. frame:Revenues:USD:CY2025Q3, sic:3571
                 fetched_at TEXT NOT NULL      -- UTC, ISO 8601
@@ -369,6 +390,167 @@ public sealed class FundamentalsStore
         while (reader.Read())
         {
             result[reader.GetInt64(0)] = reader.GetString(1);
+        }
+
+        return result;
+    }
+
+    /// <summary>Lista spółek notowanych (zastępuje poprzednią) i data pobrania („listed”).</summary>
+    public void SaveListedCompanies(IReadOnlyList<ListedCompany> companies)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        Execute(connection, "DELETE FROM fund_listed");
+        using (var insert = connection.CreateCommand())
+        {
+            insert.CommandText = "INSERT OR REPLACE INTO fund_listed (ticker, cik, name, exchange) VALUES ($t, $k, $n, $e)";
+            var pT = insert.Parameters.Add("$t", SqliteType.Text);
+            var pK = insert.Parameters.Add("$k", SqliteType.Integer);
+            var pN = insert.Parameters.Add("$n", SqliteType.Text);
+            var pE = insert.Parameters.Add("$e", SqliteType.Text);
+            foreach (var company in companies)
+            {
+                pT.Value = company.Ticker;
+                pK.Value = company.Cik;
+                pN.Value = company.Name;
+                pE.Value = company.Exchange;
+                insert.ExecuteNonQuery();
+            }
+        }
+
+        SetFetched(connection, ListedKey);
+        transaction.Commit();
+    }
+
+    /// <summary>Klucz świeżości listy spółek w <c>fund_meta</c>.</summary>
+    public const string ListedKey = "listed";
+
+    /// <summary>Klucz świeżości listy kodów SIC w <c>fund_meta</c>.</summary>
+    public const string SicCodesKey = "sic-codes";
+
+    /// <summary>Kody SIC z opisami (zastępuje poprzednie) i data pobrania („sic-codes”).</summary>
+    public void SaveSicCodes(IReadOnlyList<SicCode> codes)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        Execute(connection, "DELETE FROM fund_sic_codes");
+        using (var insert = connection.CreateCommand())
+        {
+            insert.CommandText = "INSERT OR REPLACE INTO fund_sic_codes (sic, office, title) VALUES ($s, $o, $t)";
+            var pS = insert.Parameters.Add("$s", SqliteType.Text);
+            var pO = insert.Parameters.Add("$o", SqliteType.Text);
+            var pT = insert.Parameters.Add("$t", SqliteType.Text);
+            foreach (var code in codes)
+            {
+                pS.Value = code.Code;
+                pO.Value = code.Office;
+                pT.Value = code.Title;
+                insert.ExecuteNonQuery();
+            }
+        }
+
+        SetFetched(connection, SicCodesKey);
+        transaction.Commit();
+    }
+
+    public IReadOnlyList<SicCode> ReadSicCodes()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT sic, office, title FROM fund_sic_codes ORDER BY sic";
+        using var reader = command.ExecuteReader();
+        var result = new List<SicCode>();
+        while (reader.Read())
+        {
+            result.Add(new SicCode(reader.GetString(0), reader.GetString(1), reader.GetString(2)));
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Spółki notowane z kodem SIC: z listy EDGAR po kodzie (<c>fund_sic_companies</c>), a dla obserwowanych także z
+    /// <c>fund_companies</c> (submissions); opis kodu z <c>fund_sic_codes</c>. Spółka bez znanego kodu – Sic = null.
+    /// </summary>
+    public IReadOnlyList<ListedCompany> ReadListedCompanies()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = """
+            SELECT l.ticker, l.cik, l.name, l.exchange,
+                   COALESCE(NULLIF(c.sic, ''), (SELECT MIN(s.sic) FROM fund_sic_companies s WHERE s.cik = l.cik)) AS sic
+            FROM fund_listed l
+            LEFT JOIN fund_companies c ON c.ticker = l.ticker
+            """;
+        var titles = ReadSicCodes().ToDictionary(c => c.Code.TrimStart('0'), c => c.Title);
+        using var reader = command.ExecuteReader();
+        var result = new List<ListedCompany>();
+        while (reader.Read())
+        {
+            var sic = reader.IsDBNull(4) ? null : reader.GetString(4);
+            result.Add(new ListedCompany(reader.GetString(0), reader.GetInt64(1), reader.GetString(2), reader.GetString(3), sic,
+                sic is null ? null : titles.GetValueOrDefault(sic.TrimStart('0'))));
+        }
+
+        return result;
+    }
+
+    /// <summary>Ticker spółek notowanych po CIK (pierwszy z listy SEC – główna klasa akcji).</summary>
+    public IReadOnlyDictionary<long, string> ReadListedTickersByCik()
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT cik, ticker FROM fund_listed ORDER BY rowid";
+        using var reader = command.ExecuteReader();
+        var result = new Dictionary<long, string>();
+        while (reader.Read())
+        {
+            result.TryAdd(reader.GetInt64(0), reader.GetString(1));
+        }
+
+        return result;
+    }
+
+    /// <summary>Konkurenci branży (zastępuje poprzedni skład).</summary>
+    public void SavePeers(string sic, IReadOnlyList<IndustryPeer> peers)
+    {
+        using var connection = Open();
+        using var transaction = connection.BeginTransaction();
+        Execute(connection, "DELETE FROM fund_peers WHERE sic = $s", ("$s", sic));
+        using (var insert = connection.CreateCommand())
+        {
+            insert.CommandText = "INSERT OR REPLACE INTO fund_peers (sic, ticker, cik, name, rank, updated_at) VALUES ($s, $t, $k, $n, $r, $u)";
+            insert.Parameters.AddWithValue("$s", sic);
+            insert.Parameters.AddWithValue("$u", DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture));
+            var pT = insert.Parameters.Add("$t", SqliteType.Text);
+            var pK = insert.Parameters.Add("$k", SqliteType.Integer);
+            var pN = insert.Parameters.Add("$n", SqliteType.Text);
+            var pR = insert.Parameters.Add("$r", SqliteType.Integer);
+            foreach (var peer in peers)
+            {
+                pT.Value = peer.Ticker;
+                pK.Value = peer.Cik;
+                pN.Value = peer.Name;
+                pR.Value = peer.Rank;
+                insert.ExecuteNonQuery();
+            }
+        }
+
+        transaction.Commit();
+    }
+
+    /// <summary>Konkurenci branży według miejsca (pusta lista – jeszcze nie wyznaczeni).</summary>
+    public IReadOnlyList<IndustryPeer> ReadPeers(string sic)
+    {
+        using var connection = Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT cik, ticker, name, rank FROM fund_peers WHERE sic = $s ORDER BY rank";
+        command.Parameters.AddWithValue("$s", sic);
+        using var reader = command.ExecuteReader();
+        var result = new List<IndustryPeer>();
+        while (reader.Read())
+        {
+            result.Add(new IndustryPeer(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetInt32(3)));
         }
 
         return result;

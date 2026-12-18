@@ -1,12 +1,15 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using MarketProfile.App.Settings;
+using MarketProfile.App.ViewModels;
 
 namespace MarketProfile.App;
 
 /// <summary>
+/// Dwa poziomy zakładek: moduły (Profil TPO, Kalendarz, Analizy, Fundamenty) i podzakładki Profilu TPO
+/// (Profil, Wykres D/W/M, Wolumen, Szeroki rynek). Model widoku dostaje jeden numer widoku (<see cref="ViewIndex"/>).
 /// Zakładki w osobnych oknach – praca na kilku monitorach.
 ///  - odpięcie: TYLKO przeciągnięcie nagłówka zakładki z paska zakładek – w dół na wykres albo na inny monitor
 ///    (okno powstaje w miejscu upuszczenia); kliknięcia i przeciąganie na samym wykresie nic nie odpinają,
@@ -21,7 +24,83 @@ public partial class MainWindow
     private Point _dragStart;       // miejsce wciśnięcia przycisku (względem okna głównego)
     private bool _dragging;         // przeciąganie ruszyło (przesunięcie większe niż próg systemowy)
 
-    private IEnumerable<TabItem> TabItems => Tabs.Items.OfType<TabItem>();
+    /// <summary>Moduł „Profil TPO” – jego zakładka się nie odpina (odpinają się podzakładki).</summary>
+    private const string TpoModuleKey = "tpo-module";
+
+    /// <summary>Klucz zakładki (Tag) → numer widoku w modelu (<see cref="MainViewModel.SelectedTab"/>).</summary>
+    private static readonly Dictionary<string, int> ViewIndex = new()
+    {
+        ["tpo"] = MainViewModel.TpoTab,
+        ["candles"] = MainViewModel.CandlesTab,
+        ["volume"] = MainViewModel.VolumeTab,
+        ["broad"] = MainViewModel.BroadTab,
+        ["calendar"] = MainViewModel.CalendarTab,
+        ["volatility"] = MainViewModel.VolatilityTab,
+        ["fundamentals"] = MainViewModel.FundamentalsTab,
+    };
+
+    /// <summary>Zakładki, które można odpiąć: podzakładki Profilu TPO i moduły (oprócz Profilu TPO).</summary>
+    private IEnumerable<TabItem> TabItems => Tabs.Items.OfType<TabItem>()
+        .Concat(ModuleTabs.Items.OfType<TabItem>().Where(t => !ReferenceEquals(t, TpoModuleTabItem)));
+
+    /// <summary>Pasek zakładek, na którym leży zakładka (podzakładki Profilu TPO albo moduły).</summary>
+    private TabControl OwnerOf(TabItem tab) => Tabs.Items.Contains(tab) ? Tabs : ModuleTabs;
+
+    private TabItem? FindTab(string key) =>
+        ModuleTabs.Items.OfType<TabItem>().Concat(Tabs.Items.OfType<TabItem>()).FirstOrDefault(t => Equals(t.Tag, key));
+
+    /// <summary>Klucz widoku na ekranie okna głównego: moduł, a w Profilu TPO – jego podzakładka.</summary>
+    private string? CurrentViewKey()
+    {
+        var key = (ModuleTabs.SelectedItem as TabItem)?.Tag as string;
+        return key == TpoModuleKey ? (Tabs.SelectedItem as TabItem)?.Tag as string : key;
+    }
+
+    /// <summary>Zmiana modułu albo podzakładki – model dostaje numer widoku (wczytanie danych zakładki).</summary>
+    private void OnViewTabsSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (ReferenceEquals(e.OriginalSource, sender)) // nie zmiany wyboru w tabelach / listach wewnątrz zakładek
+        {
+            UpdateSelectedView();
+        }
+    }
+
+    private void UpdateSelectedView() =>
+        _viewModel.SelectedTab = CurrentViewKey() is { } key && ViewIndex.TryGetValue(key, out var index) ? index : -1;
+
+    /// <summary>
+    /// Pokazuje widok (moduł albo podzakładkę Profilu TPO); zakładka w osobnym oknie – przywołuje to okno.
+    /// </summary>
+    private void ShowView(string key)
+    {
+        if (FindTab(key) is not { } tab)
+        {
+            return;
+        }
+
+        if (tab.Visibility != Visibility.Visible)
+        {
+            var window = _detachedWindows.FirstOrDefault(w => w.Key == key);
+            if (window is not null)
+            {
+                if (window.WindowState == WindowState.Minimized)
+                {
+                    window.WindowState = WindowState.Normal;
+                }
+
+                window.Activate();
+            }
+
+            return;
+        }
+
+        if (OwnerOf(tab) == Tabs)
+        {
+            ModuleTabs.SelectedItem = TpoModuleTabItem;
+        }
+
+        OwnerOf(tab).SelectedItem = tab;
+    }
 
     private void InitializeDetachableTabs()
     {
@@ -158,15 +237,16 @@ public partial class MainWindow
             return; // już w osobnym oknie
         }
 
-        var index = Tabs.Items.IndexOf(tab);
+        var owner = OwnerOf(tab);
         tab.Content = null; // element może mieć tylko jednego rodzica
         tab.Visibility = Visibility.Collapsed;
-        if (ReferenceEquals(Tabs.SelectedItem, tab))
+        if (ReferenceEquals(owner.SelectedItem, tab))
         {
-            Tabs.SelectedItem = TabItems.FirstOrDefault(t => t.Visibility == Visibility.Visible);
+            owner.SelectedItem = owner.Items.OfType<TabItem>().FirstOrDefault(t => t.Visibility == Visibility.Visible);
         }
 
-        var window = new DetachedTabWindow(key, tab.Header?.ToString() ?? key, content, _viewModel)
+        var title = tab.Header?.ToString() ?? key;
+        var window = new DetachedTabWindow(key, owner == Tabs ? $"Profil TPO – {title}" : title, content, _viewModel)
         {
             WindowStartupLocation = WindowStartupLocation.Manual,
         };
@@ -186,7 +266,7 @@ public partial class MainWindow
 
         window.ContentReturned += (w, returned) => AttachTab(w, returned);
         _detachedWindows.Add(window);
-        _viewModel.SetTabDetached(index, detached: true);
+        _viewModel.SetTabDetached(ViewIndex[key], detached: true);
         UpdateAllTabsDetachedText();
         window.Show();
     }
@@ -202,14 +282,14 @@ public partial class MainWindow
 
         tab.Content = content;
         tab.Visibility = Visibility.Visible;
-        Tabs.SelectedItem = tab;
-        _viewModel.SetTabDetached(Tabs.Items.IndexOf(tab), detached: false);
+        _viewModel.SetTabDetached(ViewIndex[window.Key], detached: false);
+        ShowView(window.Key);
         UpdateAllTabsDetachedText();
     }
 
     private void UpdateAllTabsDetachedText()
     {
-        var any = TabItems.Any(t => t.Visibility == Visibility.Visible);
+        var any = Tabs.Items.OfType<TabItem>().Any(t => t.Visibility == Visibility.Visible);
         Tabs.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
         AllTabsDetachedText.Visibility = any ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -222,7 +302,7 @@ public partial class MainWindow
     {
         var main = LayoutOf(this, "main");
         var tabs = _detachedWindows.Select(w => LayoutOf(w, w.Key)).ToList();
-        _viewModel.SaveWindowLayout(main, tabs, (Tabs.SelectedItem as TabItem)?.Tag as string);
+        _viewModel.SaveWindowLayout(main, tabs, CurrentViewKey());
     }
 
     /// <summary>Położenie okna; dla zmaksymalizowanego / zminimalizowanego – położenie „normalne” (na tym samym monitorze).</summary>
@@ -255,14 +335,15 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Zakładka wybrana przy ostatnim zamknięciu (o ile jest w oknie głównym, a nie w osobnym oknie).</summary>
+    /// <summary>Widok wybrany przy ostatnim zamknięciu (o ile jest w oknie głównym, a nie w osobnym oknie).</summary>
     private void RestoreSelectedTab()
     {
-        if (_viewModel.Settings.SelectedTabKey is { } key &&
-            TabItems.FirstOrDefault(t => Equals(t.Tag, key)) is { Visibility: Visibility.Visible } tab)
+        if (_viewModel.Settings.SelectedTabKey is { } key && FindTab(key) is { Visibility: Visibility.Visible })
         {
-            Tabs.SelectedItem = tab;
+            ShowView(key);
         }
+
+        UpdateSelectedView();
     }
 
     /// <summary>Zakładki, które przy ostatnim zamknięciu były w osobnych oknach – na tych samych miejscach.</summary>

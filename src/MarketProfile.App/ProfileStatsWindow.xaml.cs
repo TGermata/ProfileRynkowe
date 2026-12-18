@@ -179,7 +179,7 @@ public partial class ProfileStatsWindow : Window
         {
             _clearHighlight();
             NoticeText.Text = $"{row.Date} {row.Session}: tego profilu nie ma teraz na wykresie – jest poza wczytaną historią " +
-                              "albo jego sesja jest ukryta. Przewiń wykres w lewo (doczyta się starsza historia) albo włącz sesję na pasku narzędzi.";
+                              "albo jego sesja jest ukryta. Przewiń wykres w lewo (doczyta się starsza historia) albo włącz sesję na pasku Profilu TPO.";
             NoticeText.Visibility = Visibility.Visible;
         }
         else

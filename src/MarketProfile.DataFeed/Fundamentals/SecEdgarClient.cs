@@ -13,6 +13,9 @@ public sealed record SecCompany(string Ticker, long Cik, string Name);
 /// <summary>Dane spółki z <c>submissions</c>: kod i opis branży (SIC), koniec roku obrotowego (MMDD) i ostatnie raporty.</summary>
 public sealed record SecSubmissions(string Sic, string SicDescription, string FiscalYearEnd, IReadOnlyList<SecFiling> Filings);
 
+/// <summary>Kod SIC z listy SEC: kod (np. 3674), biuro SEC i opis (po angielsku).</summary>
+public sealed record SicCode(string Code, string Office, string Title);
+
 /// <summary>Wynik pobrania: wartość albo czytelny powód błędu.</summary>
 public sealed record SecResult<T>(T? Value, string? Error) where T : class
 {
@@ -28,6 +31,8 @@ public sealed record SecResult<T>(T? Value, string? Error) where T : class
 public sealed class SecEdgarClient
 {
     private const string TickersUrl = "https://www.sec.gov/files/company_tickers.json";
+    private const string TickersExchangeUrl = "https://www.sec.gov/files/company_tickers_exchange.json";
+    private const string SicCodesUrl = "https://www.sec.gov/search-filings/standard-industrial-classification-sic-code-list";
     private static readonly TimeSpan MinInterval = TimeSpan.FromMilliseconds(150);
     private static readonly HttpClient Shared = CreateClient();
     private static readonly SemaphoreSlim Gate = new(1, 1);
@@ -53,6 +58,79 @@ public sealed class SecEdgarClient
     {
         var (json, error) = await GetAsync(new Uri(TickersUrl), token).ConfigureAwait(false);
         return json is null ? SecResult<IReadOnlyDictionary<string, SecCompany>>.Fail(error!) : ParseTickers(json);
+    }
+
+    /// <summary>Spółki notowane z giełdą (company_tickers_exchange.json, ok. 10 tys.) – bez kodu SIC.</summary>
+    public async Task<SecResult<IReadOnlyList<ListedCompany>>> GetListedCompaniesAsync(CancellationToken token = default)
+    {
+        var (json, error) = await GetAsync(new Uri(TickersExchangeUrl), token).ConfigureAwait(false);
+        return json is null ? SecResult<IReadOnlyList<ListedCompany>>.Fail(error!) : ParseListedCompanies(json);
+    }
+
+    /// <summary>Lista kodów SIC (strona SEC z tabelą: kod, biuro, opis).</summary>
+    public async Task<SecResult<IReadOnlyList<SicCode>>> GetSicCodesAsync(CancellationToken token = default)
+    {
+        var (html, error) = await GetAsync(new Uri(SicCodesUrl), token).ConfigureAwait(false);
+        if (html is null)
+        {
+            return SecResult<IReadOnlyList<SicCode>>.Fail(error!);
+        }
+
+        var codes = ParseSicCodes(html);
+        return codes.Count > 0 ? new SecResult<IReadOnlyList<SicCode>>(codes, null) : SecResult<IReadOnlyList<SicCode>>.Fail("nieczytelna lista kodów SIC z SEC");
+    }
+
+    /// <summary>Odczyt {"fields":["cik","name","ticker","exchange"],"data":[[320193,"Apple Inc.","AAPL","Nasdaq"],…]} (kolejność pól z „fields”).</summary>
+    public static SecResult<IReadOnlyList<ListedCompany>> ParseListedCompanies(string json)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            var fields = root.GetProperty("fields").EnumerateArray().Select(f => f.GetString() ?? string.Empty).ToList();
+            int Index(string name) => fields.FindIndex(f => f.Equals(name, StringComparison.OrdinalIgnoreCase));
+            var (iCik, iName, iTicker, iExchange) = (Index("cik"), Index("name"), Index("ticker"), Index("exchange"));
+            if (iCik < 0 || iTicker < 0)
+            {
+                return SecResult<IReadOnlyList<ListedCompany>>.Fail("nieczytelna lista spółek z SEC (brak pól cik/ticker)");
+            }
+
+            static string Text(JsonElement row, int i) =>
+                i >= 0 && i < row.GetArrayLength() && row[i].ValueKind == JsonValueKind.String ? row[i].GetString() ?? string.Empty : string.Empty;
+
+            var result = new Dictionary<string, ListedCompany>(StringComparer.OrdinalIgnoreCase);
+            foreach (var row in root.GetProperty("data").EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Array || iCik >= row.GetArrayLength() || row[iCik].ValueKind != JsonValueKind.Number || !row[iCik].TryGetInt64(out var cik) ||
+                    Text(row, iTicker) is not { Length: > 0 } ticker)
+                {
+                    continue;
+                }
+
+                var key = NormalizeTicker(ticker);
+                result.TryAdd(key, new ListedCompany(key, cik, Text(row, iName), Text(row, iExchange), null, null));
+            }
+
+            return new SecResult<IReadOnlyList<ListedCompany>>([.. result.Values], null);
+        }
+        catch (Exception ex) when (ex is JsonException or KeyNotFoundException or InvalidOperationException)
+        {
+            return SecResult<IReadOnlyList<ListedCompany>>.Fail("nieczytelna lista spółek z SEC");
+        }
+    }
+
+    /// <summary>Odczyt tabeli kodów SIC ze strony SEC: wiersze &lt;tr&gt;&lt;td&gt;kod&lt;/td&gt;&lt;td&gt;biuro&lt;/td&gt;&lt;td&gt;opis&lt;/td&gt;.</summary>
+    public static IReadOnlyList<SicCode> ParseSicCodes(string html)
+    {
+        var result = new List<SicCode>();
+        foreach (Match m in Regex.Matches(html, @"<tr[^>]*>\s*<td[^>]*>\s*(\d{3,4})\s*</td>\s*<td[^>]*>(.*?)</td>\s*<td[^>]*>(.*?)</td>",
+                     RegexOptions.Singleline | RegexOptions.IgnoreCase))
+        {
+            static string Clean(string s) => WebUtility.HtmlDecode(Regex.Replace(s, "<[^>]+>", string.Empty)).Trim();
+            result.Add(new SicCode(m.Groups[1].Value, Clean(m.Groups[2].Value), Clean(m.Groups[3].Value)));
+        }
+
+        return [.. result.DistinctBy(c => c.Code)];
     }
 
     /// <summary>Fakty XBRL spółki złożone w kwartalne serie (<see cref="FundamentalMetrics.Build"/>).</summary>

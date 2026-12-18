@@ -24,6 +24,7 @@ public enum VolatilityRange
     Month6,
     Year1,
     Year5,
+    Year10,
     All,
 }
 
@@ -192,7 +193,7 @@ public sealed class VolatilityChartConfig
     public VolatilitySubChartConfig SubChart { get; set; } = new();
 }
 
-/// <summary>Układ zakładki „Analizy”: siatka, zapisane formuły i wykresy.</summary>
+/// <summary>Układ siatki wykresów („Analizy” albo „Fundamenty”): siatka, zapisane formuły i wykresy.</summary>
 public sealed class VolatilityLayout
 {
     public int Rows { get; set; } = 2;
@@ -210,11 +211,14 @@ public sealed class VolatilityLayout
     public List<VolatilityChartConfig> Charts { get; set; } = [];
 }
 
-/// <summary>Odczyt i zapis układu zakładki „Analizy” (volatility.json w %AppData%\MarketProfile).</summary>
+/// <summary>Odczyt i zapis układu siatki wykresów (%AppData%\MarketProfile): „Analizy” – volatility.json, „Fundamenty” – fundamentals-charts.json.</summary>
 public static class VolatilityLayoutStore
 {
-    private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MarketProfile", "volatility.json");
+    /// <summary>Plik układu zakładki „Analizy”.</summary>
+    public const string AnalysisFile = "volatility.json";
+
+    /// <summary>Plik układu wykresów zakładki „Fundamenty”.</summary>
+    public const string FundamentalsFile = "fundamentals-charts.json";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -222,14 +226,17 @@ public static class VolatilityLayoutStore
         Converters = { new JsonStringEnumConverter() },
     };
 
+    private static string PathOf(string fileName) => Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MarketProfile", fileName);
+
     /// <summary>Wczytuje układ (brak lub uszkodzony plik – domyślny: siatka 2×2 bez wykresów).</summary>
-    public static VolatilityLayout Load()
+    public static VolatilityLayout Load(string fileName = AnalysisFile)
     {
-        var layout = JsonFileStore.Read<VolatilityLayout>(FilePath, JsonOptions) ?? new VolatilityLayout();
+        var layout = JsonFileStore.Read<VolatilityLayout>(PathOf(fileName), JsonOptions) ?? new VolatilityLayout();
         layout.Rows = Math.Clamp(layout.Rows, 1, 4);
         layout.Columns = Math.Clamp(layout.Columns, 1, 4);
         return layout;
     }
 
-    public static void Save(VolatilityLayout layout) => JsonFileStore.Write(FilePath, layout, JsonOptions);
+    public static void Save(VolatilityLayout layout, string fileName = AnalysisFile) => JsonFileStore.Write(PathOf(fileName), layout, JsonOptions);
 }

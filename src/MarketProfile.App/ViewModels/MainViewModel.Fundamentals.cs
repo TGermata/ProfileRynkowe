@@ -36,7 +36,6 @@ public sealed partial class MainViewModel
     private string _newFundamentalsTicker = string.Empty;
     private string _fundamentalsStatus = string.Empty;
     private IReadOnlyList<SeriesLine> _fundamentalsLines = [];
-    private IReadOnlyList<SeriesLine> _fundamentalsSubLines = [];
     private ICommand? _addFundamentalsTickerCommand;
     private ICommand? _removeFundamentalsTickerCommand;
     private ICommand? _refreshFundamentalsCommand;
@@ -49,18 +48,11 @@ public sealed partial class MainViewModel
     /// <summary>Kwartały wybranej spółki (od najnowszego).</summary>
     public ObservableCollection<FundamentalsQuarterView> FundamentalsQuarters { get; } = [];
 
-    /// <summary>Wykres: przychody i zysk netto kwartalnie (mld USD).</summary>
+    /// <summary>Wykres z prawej: wybrana seria (<see cref="FundamentalsChartTitle"/>), domyślnie przychody i zysk netto.</summary>
     public IReadOnlyList<SeriesLine> FundamentalsLines
     {
         get => _fundamentalsLines;
         private set => SetProperty(ref _fundamentalsLines, value);
-    }
-
-    /// <summary>Podwykres: EPS rozwodniony kwartalnie i TTM.</summary>
-    public IReadOnlyList<SeriesLine> FundamentalsSubLines
-    {
-        get => _fundamentalsSubLines;
-        private set => SetProperty(ref _fundamentalsSubLines, value);
     }
 
     public FundamentalsCompanyRow? SelectedFundamentalsCompany
@@ -121,6 +113,7 @@ public sealed partial class MainViewModel
         }
 
         RunSafely(RefreshFundamentalsAsync(force: false), "Fundamenty");
+        RunSafely(RefreshCompanyDirectoryAsync(), "Fundamenty – lista spółek");
     }
 
     /// <summary>Wiersze spółek z ustawień, z danymi z bazy.</summary>
@@ -243,8 +236,14 @@ public sealed partial class MainViewModel
                 RefreshFundamentalsRow(row);
             }
 
-            var priceError = await RefreshFundamentalsPricesAsync(rows, force);
+            var peerRows = await RefreshIndustryPeersAsync(sec, rows);
+            var priceError = await RefreshFundamentalsPricesAsync([.. rows, .. peerRows], force);
             SyncFundamentalsCalendar(rows);
+            ReloadFundamentalsCharts(); // serie innych spółek z listy (AAPL.ROE) – po pobraniu wszystkich
+            if (IsIndustryChartShown && _selectedFundamentalsCompany is { } selected && peerRows.Count > 0)
+            {
+                RunSafely(LoadIndustryAsync(selected), "Fundamenty – branża"); // dane konkurentów gotowe
+            }
             FundamentalsStatus = string.IsNullOrWhiteSpace(userAgent)
                 ? "Wpisz „Kontakt dla SEC” (nazwa i e-mail) w Ustawienia → Kalendarz – SEC EDGAR wymaga go w każdym zapytaniu."
                 : string.Join("  ·  ", new[]
@@ -261,7 +260,7 @@ public sealed partial class MainViewModel
     }
 
     /// <summary>Dane jednej spółki z SEC do bazy; zwraca błąd albo null.</summary>
-    private async Task<string?> RefreshSecAsync(SecEdgarClient sec, string ticker, StoredCompany? company)
+    private async Task<string?> RefreshSecAsync(SecEdgarClient sec, string ticker, StoredCompany? company, bool withFilings = true)
     {
         if (company is null)
         {
@@ -298,7 +297,7 @@ public sealed partial class MainViewModel
 
         var saved = await Task.Run(() => FundamentalsStore.ReplaceValues(ticker, series, DateTimeOffset.UtcNow));
         AppLog.Info("Fundamenty", $"{ticker}: zapisano {saved} wartości z SEC EDGAR");
-        return await RefreshFilingsAsync(sec, ticker, company.Cik);
+        return withFilings ? await RefreshFilingsAsync(sec, ticker, company.Cik) : null; // konkurenci – bez raportów i insiderów
     }
 
     /// <summary>
@@ -322,6 +321,7 @@ public sealed partial class MainViewModel
         var connection = _settings.ToIbSettings();
         connection = connection with { ClientId = connection.ClientId + FundamentalsClientIdOffset };
         string? error = null;
+        var connected = false;
         foreach (var row in stale)
         {
             FundamentalsStatus = $"IB: ceny {row.Ticker}...";
@@ -341,6 +341,7 @@ public sealed partial class MainViewModel
                     }
                 });
                 RefreshFundamentalsRow(row);
+                connected = true;
             }
             catch (Exception ex)
             {
@@ -349,6 +350,11 @@ public sealed partial class MainViewModel
                 if (row.Status.Length == 0)
                 {
                     row.Status = "brak cen z IB";
+                }
+
+                if (!connected)
+                {
+                    break; // pierwsza spółka bez połączenia – TWS niedostępny, kolejne (z konkurentami) też się nie połączą
                 }
             }
         }
@@ -384,17 +390,19 @@ public sealed partial class MainViewModel
     /// <summary>Tabela kwartałów i wykres wybranej spółki.</summary>
     private void ShowFundamentalsDetail()
     {
+        ReloadFundamentalsCharts();
         FundamentalsQuarters.Clear();
         if (_selectedFundamentalsCompany is not { } row)
         {
-            FundamentalsLines = [];
-            FundamentalsSubLines = [];
+            UpdateFundamentalsChart();
             FundamentalsRatios.Clear();
             FundamentalsInsiderSummary.Clear();
             FundamentalsInsiderTrades.Clear();
             FundamentalsEarnings.Clear();
             FundamentalsIndustryStats.Clear();
             FundamentalsPeers.Clear();
+            _industryPeers = [];
+            UpdateIndustryBars();
             UpdateFundamentalsPriceChart();
             return;
         }
@@ -414,29 +422,7 @@ public sealed partial class MainViewModel
             RunSafely(LoadIndustryAsync(row), "Fundamenty – branża");
         }
 
-        static IReadOnlyList<SeriesPoint> Points(IEnumerable<(DateOnly End, double? Value)> values, double scale) =>
-        [
-            .. values.Where(v => v.Value is not null)
-                .Select(v => new SeriesPoint(new DateTimeOffset(v.End.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero), v.Value!.Value / scale)),
-        ];
-
-        var series = row.Series;
-        var quarters = FundamentalAnalysis.QuarterEnds(series);
-        const double billion = 1e9;
-        FundamentalsLines =
-        [
-            new SeriesLine("Przychody (mld USD)", Color.FromRgb(0x4F, 0x9D, 0xE0),
-                Points(quarters.Select(e => (e, FundamentalAnalysis.At(series, FundamentalMetric.Revenue, e))), billion)),
-            new SeriesLine("Zysk netto (mld USD)", Color.FromRgb(0x30, 0xC0, 0x70),
-                Points(quarters.Select(e => (e, FundamentalAnalysis.At(series, FundamentalMetric.NetIncome, e))), billion)),
-        ];
-        FundamentalsSubLines =
-        [
-            new SeriesLine("EPS kwartał", Color.FromRgb(0xFF, 0xB7, 0x4D),
-                Points(quarters.Select(e => (e, FundamentalAnalysis.At(series, FundamentalMetric.EpsDiluted, e))), 1)),
-            new SeriesLine("EPS TTM", Color.FromRgb(0xC0, 0x8A, 0xFF),
-                Points(quarters.Select(e => (e, FundamentalAnalysis.Ttm(series, FundamentalMetric.EpsDiluted, e))), 1)),
-        ];
+        UpdateFundamentalsChart();
     }
 }
 

@@ -60,6 +60,9 @@ public sealed class InstrumentEditorViewModel : ObservableObject
     public string NightEnd { get; set; } = string.Empty;
     public string ContractMonth { get; set; } = string.Empty;
 
+    /// <summary>Rolowanie: dni przed wygaśnięciem (puste = domyślne dla symbolu, 0 = do wygaśnięcia).</summary>
+    public string RollDays { get; set; } = string.Empty;
+
     /// <summary>Kod produktu na stronie CME (do pobierania SETTLE); puste = nie pobieramy.</summary>
     public string CmeProductId { get; set; } = string.Empty;
 
@@ -93,6 +96,7 @@ public sealed class InstrumentEditorViewModel : ObservableObject
         NightStart = Time(i.NightStart);
         NightEnd = Time(i.NightEnd);
         ContractMonth = i.ContractMonth;
+        RollDays = i.RollDaysBeforeExpiry?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
         CmeProductId = i.CmeProductId > 0 ? i.CmeProductId.ToString(CultureInfo.InvariantCulture) : string.Empty;
         ReferencePrice = i.ReferencePrice.ToString(CultureInfo.InvariantCulture);
         DownloadData = i.DownloadData;
@@ -183,6 +187,17 @@ public sealed class InstrumentEditorViewModel : ObservableObject
             return $"{name}: miesiąc kontraktu podaj jako RRRRMM (np. 202612) albo zostaw puste.";
         }
 
+        int? rollDays = null;
+        if (!string.IsNullOrWhiteSpace(RollDays))
+        {
+            if (!int.TryParse(RollDays.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var days) || days > 60)
+            {
+                return $"{name}: rolowanie podaj w dniach przed wygaśnięciem (0–60) albo zostaw puste.";
+            }
+
+            rollDays = days;
+        }
+
         var cmeProductId = 0;
         if (!string.IsNullOrWhiteSpace(CmeProductId) &&
             (!int.TryParse(CmeProductId.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out cmeProductId) || cmeProductId <= 0))
@@ -221,6 +236,7 @@ public sealed class InstrumentEditorViewModel : ObservableObject
             NightStart = nightStart,
             NightEnd = nightEnd,
             ContractMonth = month,
+            RollDaysBeforeExpiry = rollDays,
             CmeProductId = cmeProductId,
             ReferencePrice = refPrice,
             DownloadData = DownloadData,

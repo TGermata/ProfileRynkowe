@@ -1,4 +1,4 @@
-using MarketProfile.Core;
+﻿using MarketProfile.Core;
 using Microsoft.Data.Sqlite;
 
 namespace MarketProfile.DataFeed.Storage;
@@ -85,6 +85,7 @@ public sealed partial class MarketDataStore
         EnsureProfileStatsTable(connection);
         EnsureOhlcBarsTable(connection);
         EnsureSettlementsTable(connection);
+        EnsureContractRollsTable(connection);
 
         // Migracja: bazy zapisane przez wcześniejsze wersje mają ceny × 10⁴ – przeliczamy je na × 10⁸ (bez strat).
         // Wersję sprawdzamy wewnątrz transakcji z blokadą zapisu (BEGIN IMMEDIATE): dwie kopie aplikacji otwierające

@@ -1,5 +1,6 @@
 using System.Globalization;
 using MarketProfile.App.Controls;
+using MarketProfile.App.Settings;
 using MarketProfile.Core;
 using MarketProfile.Core.Calendar;
 using MarketProfile.Core.Fundamentals;
@@ -12,9 +13,51 @@ namespace MarketProfile.App.ViewModels;
 /// </summary>
 public partial class MainViewModel
 {
+    private ChartGridViewModel? _fundamentalsCharts;
     private IReadOnlyList<Bar> _fundamentalsPriceBars = [];
     private IReadOnlyList<InsiderDay> _fundamentalsInsiderDays = [];
     private IReadOnlyList<CandleEventMarker> _fundamentalsPriceEvents = [];
+
+    /// <summary>
+    /// Podzakładka „Wykresy”: siatka wykresów wyników i wskaźników (jak „Analizy”) – serie wybranej spółki albo spółek
+    /// z listy (AAPL.ROE) i formuły na nich; układ – fundamentals-charts.json.
+    /// </summary>
+    public ChartGridViewModel FundamentalsCharts => _fundamentalsCharts ??= CreateFundamentalsCharts();
+
+    private ChartGridViewModel CreateFundamentalsCharts()
+    {
+        var source = new FundamentalsSeriesSource(() => _selectedFundamentalsCompany, () => FundamentalsCompanies);
+        var grid = new ChartGridViewModel(source, VolatilityLayoutStore.FundamentalsFile, FundamentalsSeriesSource.Options,
+            "Działania na seriach: + − * / i nawiasy, np. ROE/ROA, MARZA_BRUTTO-MARZA_OPER, PE*EPS_TTM.\n" +
+            "Przedrostek – spółka z listy: AAPL.ROE-MSFT.ROE, AAPL.PRZYCHODY/MSFT.PRZYCHODY (bez przedrostka – wybrana spółka, lista nad wykresami).\n" +
+            "Daty – koniec kwartału kalendarzowego (różne lata obrachunkowe spółek się łączą). Enter – dodaj do listy serii.",
+            (task, context) => RunSafely(task, context), "Fundamenty – wykresy", FundamentalSeries.Qualified);
+        UpdateFundamentalsChartPrefixes(grid);
+        FundamentalsCompanies.CollectionChanged += (_, _) => UpdateFundamentalsChartPrefixes(grid);
+        return grid;
+    }
+
+    private void UpdateFundamentalsChartPrefixes(ChartGridViewModel grid) =>
+        grid.SetPrefixes("wybrana spółka", FundamentalsCompanies.Select(r => r.Ticker));
+
+    /// <summary>Główna podzakładka „Fundamentów”: 0 – Spółki, 1 – Wykresy (zapamiętana).</summary>
+    public int FundamentalsMainTab
+    {
+        get => _settings.Fundamentals.MainTab;
+        set
+        {
+            if (value < 0 || value == _settings.Fundamentals.MainTab)
+            {
+                return;
+            }
+
+            SaveFundamentalsSettings(_settings.Fundamentals with { MainTab = value });
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>Wykresy siatki od nowa (zmiana spółki albo nowe dane) – tylko gdy siatka już powstała.</summary>
+    private void ReloadFundamentalsCharts() => _fundamentalsCharts?.ReloadAll();
 
     /// <summary>Prawy panel: wykres ceny (true) albo wyników kwartalnych.</summary>
     public bool FundamentalsPriceChart

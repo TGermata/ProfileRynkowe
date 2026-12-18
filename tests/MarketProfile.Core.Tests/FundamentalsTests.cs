@@ -9,6 +9,20 @@ public sealed class FundamentalsTests
 {
     private static DateOnly D(int y, int m, int d) => new(y, m, d);
 
+    [Fact]
+    public void FillGrossProfit_DerivesFromRevenueMinusCost_ReportedValueWins()
+    {
+        PeriodValue[] gross = [new(D(2026, 3, 31), 60, false)];
+        PeriodValue[] revenue = [new(D(2026, 3, 31), 100, false), new(D(2026, 6, 30), 120, false), new(D(2026, 9, 30), 130, false)];
+        PeriodValue[] cost = [new(D(2026, 3, 31), 50, false), new(D(2026, 6, 30), 70, false)];
+
+        var result = FundamentalMetrics.FillGrossProfit(gross, revenue, cost);
+
+        Assert.Equal(2, result.Count);
+        Assert.Equal(new PeriodValue(D(2026, 3, 31), 60, false), result[0]);
+        Assert.Equal(new PeriodValue(D(2026, 6, 30), 50, true), result[1]);
+    }
+
     private static string F(string? start, string end, double value, string filed) =>
         "{" + (start is null ? string.Empty : $"\"start\":\"{start}\",") +
         $"\"end\":\"{end}\",\"val\":{value.ToString(CultureInfo.InvariantCulture)},\"accn\":\"x\",\"fy\":2025,\"fp\":\"Q3\",\"form\":\"10-Q\",\"filed\":\"{filed}\"}}";

@@ -1,0 +1,131 @@
+<UserControl x:Class="MarketProfile.App.Controls.ChartGridView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:MarketProfile.App.Controls"
+             xmlns:vm="clr-namespace:MarketProfile.App.ViewModels">
+
+    <!-- Siatka wykresów z panelem serii i formuł (DataContext = ChartGridViewModel) – zakładki „Analizy” i „Fundamenty”.
+         Wykresy, serie i formuły przeciąga się z panelu po lewej na pola siatki. -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    </UserControl.Resources>
+
+    <DockPanel>
+        <Border DockPanel.Dock="Left" Width="230" Background="#1E2229" BorderBrush="#2C313A" BorderThickness="0,0,1,0" Padding="8">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Top">
+                    <Border Background="#2A3A52" BorderBrush="#5A7598" BorderThickness="1" CornerRadius="3" Padding="8,7" Cursor="SizeAll"
+                            PreviewMouseLeftButtonDown="OnVolDragSourceDown" PreviewMouseMove="OnVolNewChartDragMove"
+                            ToolTip="Przeciągnij na puste pole siatki – nowy wykres.&#x0a;Serię możesz też przeciągnąć od razu na puste pole.">
+                        <TextBlock Text="＋ Nowy wykres" Foreground="#FFFFFF" FontWeight="SemiBold" />
+                    </Border>
+
+                    <TextBlock Text="Układ siatki" Foreground="#808894" Margin="0,12,0,3" />
+                    <ComboBox ItemsSource="{Binding GridOptions}" SelectedItem="{Binding Grid}"
+                              ToolTip="Liczba pól: wiersze × kolumny. Wykresy z pól spoza mniejszej siatki zostają zapamiętane." />
+                    <TextBlock Text="{Binding HiddenInfo}" Foreground="#A0761E" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0" />
+
+                    <TextBlock Text="Nowa formuła" Foreground="#808894" Margin="0,12,0,3" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="Dodaj" Padding="8,0" Margin="4,0,0,0" Command="{Binding AddFormulaCommand}" />
+                        <TextBox Text="{Binding NewFormulaText, UpdateSourceTrigger=PropertyChanged}" VerticalContentAlignment="Center" Height="24"
+                                 ToolTip="{Binding FormulaHint}">
+                            <TextBox.InputBindings>
+                                <KeyBinding Key="Enter" Command="{Binding AddFormulaCommand}" />
+                            </TextBox.InputBindings>
+                        </TextBox>
+                    </DockPanel>
+                    <TextBlock Text="{Binding NewFormulaError}" Foreground="#FF6B6B" FontSize="11" TextWrapping="Wrap" Margin="0,3,0,0" />
+
+                    <StackPanel Visibility="{Binding HasPrefixes, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="Spółka przeciąganych serii" Foreground="#808894" Margin="0,12,0,3" />
+                        <ComboBox ItemsSource="{Binding PrefixOptions}" SelectedItem="{Binding SelectedPrefix}"
+                                  ToolTip="„wybrana spółka” – seria zmienia się razem z wybraną spółką (np. ROE).&#x0a;Ticker – seria tej spółki na stałe (np. AAPL.ROE), do porównań między spółkami." />
+                    </StackPanel>
+
+                    <TextBlock Text="Serie – przeciągnij na wykres" Foreground="#808894" Margin="0,12,0,3" />
+                </StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding SeriesOptions}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:VolatilitySeriesOption}">
+                                <Border Background="#262B33" BorderBrush="#3A4250" BorderThickness="1" CornerRadius="3" Padding="7,4" Margin="0,0,0,4"
+                                        Cursor="SizeAll"
+                                        PreviewMouseLeftButtonDown="OnVolDragSourceDown" PreviewMouseMove="OnVolSeriesDragMove"
+                                        ToolTip="{Binding ToolTipText}" ToolTipService.ShowDuration="30000">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Content="✕" Width="20" Height="20" VerticalAlignment="Center"
+                                                Background="Transparent" BorderThickness="0" Foreground="#808894" Cursor="Hand"
+                                                ToolTip="Usuń formułę z listy (wykresy z nią zostają)"
+                                                Visibility="{Binding IsFormula, Converter={StaticResource BoolToVisibility}}"
+                                                Command="{Binding DataContext.RemoveFormulaCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                CommandParameter="{Binding}" />
+                                        <StackPanel>
+                                            <TextBlock Text="{Binding Expression}" Foreground="#E6E9ED" FontWeight="SemiBold" />
+                                            <TextBlock Text="{Binding Description}" Foreground="#808894" FontSize="10" TextTrimming="CharacterEllipsis" />
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- Siatka wykresów: wiersze i kolumny z uchwytami (GridSplitter) budowane w ChartGridView.xaml.cs (RebuildGrid);
+             wielkości pól zapisywane z układem. -->
+        <Grid x:Name="CellGrid" Background="#101318">
+            <Grid.Resources>
+                <DataTemplate x:Key="CellTemplate" DataType="{x:Type vm:VolatilityCellViewModel}">
+                    <Border Margin="3" AllowDrop="True" Background="#14171C" CornerRadius="2"
+                            DragEnter="OnVolCellDragOver" DragOver="OnVolCellDragOver" DragLeave="OnVolCellDragLeave" Drop="OnVolCellDrop">
+                        <Border.Style>
+                            <Style TargetType="Border">
+                                <Setter Property="BorderBrush" Value="#2C313A" />
+                                <Setter Property="BorderThickness" Value="1" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsDropTarget}" Value="True">
+                                        <Setter Property="BorderBrush" Value="#7A95B8" />
+                                        <Setter Property="BorderThickness" Value="2" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Border.Style>
+                        <Grid>
+                            <!-- Puste pole. -->
+                            <Grid>
+                                <Grid.Style>
+                                    <Style TargetType="Grid">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsEmpty}" Value="True">
+                                                <Setter Property="Visibility" Value="Visible" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
+                                <Rectangle Margin="10" Stroke="#3A4250" StrokeThickness="1.5" StrokeDashArray="4 3" RadiusX="4" RadiusY="4" />
+                                <TextBlock Text="Przeciągnij tu „Nowy wykres” albo serię z listy" Foreground="#5A6270"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" Margin="20" />
+                            </Grid>
+
+                            <!-- Wykres (pasek, linie serii, kropki z notatkami) – wspólny widok z oknem na cały ekran. -->
+                            <controls:VolatilityChartView DataContext="{Binding Chart}">
+                                <controls:VolatilityChartView.Style>
+                                    <Style TargetType="controls:VolatilityChartView">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </controls:VolatilityChartView.Style>
+                            </controls:VolatilityChartView>
+                        </Grid>
+                    </Border>
+                </DataTemplate>
+            </Grid.Resources>
+        </Grid>
+    </DockPanel>
+</UserControl>

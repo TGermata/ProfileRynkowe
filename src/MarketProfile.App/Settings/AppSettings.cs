@@ -1282,8 +1282,20 @@ public sealed record FundamentalsSettings
     /// <summary>Wykres ceny spółki – świece tygodniowe (inaczej dzienne).</summary>
     public bool PriceChartWeekly { get; init; }
 
+    /// <summary>Seria wykresu z prawej w „Spółkach”: „ratio:ROE”, „quarter:NetMargin”; pusta – przychody i zysk netto.</summary>
+    public string ChartSeries { get; init; } = string.Empty;
+
+    /// <summary>Wskaźnik wykresu słupkowego „Branża” (nazwa <c>IndustryMetric</c>).</summary>
+    public string IndustryChartMetric { get; init; } = "NetMargin";
+
+    /// <summary>Podzakładka „Branża”: udział wysokości tabeli wskaźników (reszta – lista spółek z branży).</summary>
+    public double IndustrySplit { get; init; } = 0.6;
+
     /// <summary>Transakcje insiderów na wykresach ceny (zakładka „Fundamenty” i wykres D/W/M akcji).</summary>
     public bool InsidersOnChart { get; init; } = true;
+
+    /// <summary>Główna podzakładka zakładki: 0 – „Spółki” (tabela i szczegóły), 1 – „Wykresy” (siatka wykresów wskaźników).</summary>
+    public int MainTab { get; init; }
 }
 
 /// <summary>

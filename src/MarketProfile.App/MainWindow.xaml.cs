@@ -59,7 +59,6 @@ public partial class MainWindow : Window
 
         // Zakładki w osobnych oknach (kilka monitorów): obsługa nagłówków i układ okien z ostatniego uruchomienia.
         InitializeDetachableTabs();
-        InitializeVolatilityGrid();
         RestoreMainWindowLayout();
 
         // Dane od brokera (na żywo lub opóźnione) łączą się same po otwarciu okna – bez przycisku Start.
@@ -188,12 +187,26 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>F1 – pomoc; Ctrl+Z – cofnięcie ostatniej operacji na liniach (w polu tekstowym Ctrl+Z cofa pisanie).</summary>
+    /// <summary>
+    /// F1 – pomoc; Ctrl+1…4 – moduły (Profil TPO, Kalendarz, Analizy, Fundamenty); Ctrl+, – ustawienia;
+    /// Ctrl+Z – cofnięcie ostatniej operacji na liniach (w polu tekstowym Ctrl+Z cofa pisanie).
+    /// </summary>
     private void OnWindowPreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        var ctrl = System.Windows.Input.Keyboard.Modifiers == System.Windows.Input.ModifierKeys.Control;
         if (e.Key == System.Windows.Input.Key.F1)
         {
             HelpWindow.ShowHelp(this);
+            e.Handled = true;
+        }
+        else if (ctrl && ModuleShortcut(e.Key) is { } module)
+        {
+            ShowView(module);
+            e.Handled = true;
+        }
+        else if (ctrl && e.Key == System.Windows.Input.Key.OemComma)
+        {
+            OnSettingsClick(this, e);
             e.Handled = true;
         }
         else if (e.Key == System.Windows.Input.Key.Z
@@ -204,6 +217,47 @@ public partial class MainWindow : Window
             e.Handled = true;
         }
     }
+
+    private static string? ModuleShortcut(System.Windows.Input.Key key) => key switch
+    {
+        System.Windows.Input.Key.D1 or System.Windows.Input.Key.NumPad1 => "tpo-module",
+        System.Windows.Input.Key.D2 or System.Windows.Input.Key.NumPad2 => "calendar",
+        System.Windows.Input.Key.D3 or System.Windows.Input.Key.NumPad3 => "volatility",
+        System.Windows.Input.Key.D4 or System.Windows.Input.Key.NumPad4 => "fundamentals",
+        _ => null,
+    };
+
+    // --- Menu aplikacji ---
+
+    /// <summary>Widok → moduł, Profil TPO → podzakładka (Tag pozycji = klucz zakładki).</summary>
+    private void OnViewMenuClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is System.Windows.Controls.MenuItem { Tag: string key })
+        {
+            ShowView(key);
+        }
+    }
+
+    /// <summary>Zaznaczenie ✓ przy widoku na ekranie okna głównego.</summary>
+    private void OnViewMenuOpened(object sender, RoutedEventArgs e)
+    {
+        var current = CurrentViewKey();
+        var module = (ModuleTabs.SelectedItem as System.Windows.Controls.TabItem)?.Tag as string;
+        foreach (var item in ((System.Windows.Controls.MenuItem)sender).Items.OfType<System.Windows.Controls.MenuItem>())
+        {
+            if (item.Tag is string key)
+            {
+                item.IsChecked = key == current || key == module;
+            }
+        }
+    }
+
+    private void OnLiveModeMenuClick(object sender, RoutedEventArgs e) => _viewModel.IsLiveMode = true;
+
+    private void OnSimulationModeMenuClick(object sender, RoutedEventArgs e) => _viewModel.IsSimulationMode = true;
+
+    /// <summary>Plik → Zakończ – jak zamknięcie okna (z pytaniem o potwierdzenie).</summary>
+    private void OnExitClick(object sender, RoutedEventArgs e) => Close();
 
     /// <summary>Otwiera (albo przywołuje) okno „Parametry profili” – okno niemodalne, wykres działa dalej.</summary>
     private void OnProfileStatsClick(object sender, RoutedEventArgs e)

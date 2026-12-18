@@ -11,11 +11,22 @@ public sealed class SeriesFormulaException(string message, int position) : Excep
     public int Position { get; } = position;
 }
 
+/// <summary>Zbiór symboli dozwolonych w formule (np. indeksy albo wskaźniki spółek) i podpowiedź do komunikatu błędu.</summary>
+public interface ISymbolSet
+{
+    /// <summary>Czy symbol (wielkie litery) jest znany.</summary>
+    bool IsKnown(string symbol);
+
+    /// <summary>Krótka lista dostępnych symboli do komunikatu „Nieznany symbol…”.</summary>
+    string Hint { get; }
+}
+
 /// <summary>
 /// Formuła serii zakładki „Analizy”: symbol indeksu (<c>VIX</c>) albo działanie na kilku indeksach i liczbach,
 /// np. <c>VIX/VIX3M</c>, <c>VIX*VIX3M</c>, <c>(VIX9D-VIX)/VIX*100</c>. Obsługiwane: + − × ÷ (<c>+ - * /</c>), nawiasy,
 /// minus jednoargumentowy, liczby z kropką albo przecinkiem. Symbole – z <see cref="Instrument.AnalysisIndices"/>
-/// (wielkość liter bez znaczenia).
+/// (wielkość liter bez znaczenia) albo z podanego <see cref="ISymbolSet"/>. Symbol: litery, cyfry, „_” i „.”
+/// (np. <c>AAPL.ROE</c> w zakładce „Fundamenty”).
 /// </summary>
 public sealed class SeriesFormula
 {
@@ -40,22 +51,28 @@ public sealed class SeriesFormula
     /// <summary>Znane symbole (indeksy analityczne).</summary>
     public static IReadOnlyList<string> KnownSymbols { get; } = [.. Instrument.AnalysisIndices.Select(i => i.Instrument.Symbol)];
 
+    /// <summary>Indeksy analityczne – domyślny zbiór symboli.</summary>
+    public static ISymbolSet IndexSymbols { get; } = new IndexSymbolSet();
+
     /// <summary>Parsuje formułę; błąd – <see cref="SeriesFormulaException"/> z opisem i pozycją.</summary>
-    public static SeriesFormula Parse(string text)
+    public static SeriesFormula Parse(string text, ISymbolSet? symbols = null)
     {
         text ??= string.Empty;
-        var parser = new Parser(text);
+        var parser = new Parser(text, symbols ?? IndexSymbols);
         var root = parser.ParseAll();
         return new SeriesFormula(text.Trim(), root, parser.Symbols);
     }
 
     /// <summary>Parsuje formułę; zwraca null i opis błędu, gdy jest niepoprawna.</summary>
-    public static SeriesFormula? TryParse(string text, out string? error)
+    public static SeriesFormula? TryParse(string text, out string? error) => TryParse(text, null, out error);
+
+    /// <summary>Parsuje formułę z podanym zbiorem symboli; zwraca null i opis błędu, gdy jest niepoprawna.</summary>
+    public static SeriesFormula? TryParse(string text, ISymbolSet? symbols, out string? error)
     {
         try
         {
             error = null;
-            return Parse(text);
+            return Parse(text, symbols);
         }
         catch (SeriesFormulaException ex)
         {
@@ -165,7 +182,14 @@ public sealed class SeriesFormula
     }
 
     /// <summary>Parser zstępujący: wyrażenie = składnik {(+|−) składnik}, składnik = czynnik {(*|/) czynnik}.</summary>
-    private sealed class Parser(string text)
+    private sealed class IndexSymbolSet : ISymbolSet
+    {
+        public bool IsKnown(string symbol) => KnownSymbols.Contains(symbol);
+
+        public string Hint => string.Join(", ", KnownSymbols);
+    }
+
+    private sealed class Parser(string text, ISymbolSet known)
     {
         private int _pos;
 
@@ -266,15 +290,15 @@ public sealed class SeriesFormula
             if (char.IsLetter(c.Value))
             {
                 var start = _pos;
-                while (_pos < text.Length && char.IsLetterOrDigit(text[_pos]))
+                while (_pos < text.Length && (char.IsLetterOrDigit(text[_pos]) || text[_pos] is '_' or '.'))
                 {
                     _pos++;
                 }
 
                 var name = text[start.._pos].ToUpperInvariant();
-                if (!KnownSymbols.Contains(name))
+                if (!known.IsKnown(name))
                 {
-                    throw new SeriesFormulaException($"Nieznany symbol „{text[start.._pos]}” (dostępne: {string.Join(", ", KnownSymbols)})", start);
+                    throw new SeriesFormulaException($"Nieznany symbol „{text[start.._pos]}” (dostępne: {known.Hint})", start);
                 }
 
                 Symbols.Add(name);

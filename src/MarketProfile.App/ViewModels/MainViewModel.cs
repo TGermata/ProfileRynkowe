@@ -1048,6 +1048,19 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
                 return false;
             }
 
+            // Kontrakt ciągły: po rolowaniu dane zapisane jeszcze ze starego kontraktu (od chwili rolowania) – do ponownego pobrania.
+            if (IsBrokerFeed(feed) && feed is IContinuousFutureSource continuous)
+            {
+                var rollStore = GetStore();
+                var rollSymbol = _settings.InstrumentSymbol;
+                var rollDays = _settings.Instrument.RollDays;
+                await Task.Run(() => ApplyContractRoll(rollStore, rollSymbol, rollDays, continuous));
+                if (!IsCurrent(feed, builder))
+                {
+                    return false;
+                }
+            }
+
             // Rejestrator: dane od brokera zapisujemy w lokalnej bazie do późniejszych symulacji.
             // (Danych z symulatora nie zapisujemy – generator jest losowy, a odtwarzane dane już są w bazie.)
             if (_settings.RecordToDatabase && IsBrokerFeed(feed))
@@ -1274,6 +1287,43 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         IsRunning = false;
         PeriodTimerText = string.Empty; // zegar okresu TPO tylko podczas pobierania/odtwarzania danych
         Interlocked.Exchange(ref _lastTickUtcTicks, 0);
+    }
+
+    /// <summary>
+    /// Kontrakt ciągły – zmiana kontraktu (rolowanie) od ostatniego połączenia: świece, ticki i pokrycie ticków symbolu od chwili
+    /// rolowania pochodzą jeszcze ze starego kontraktu (ceny niższe / wyższe o różnicę kontraktów), więc usuwamy je
+    /// (kopia usuwanych wierszy – plik obok bazy) i pobieramy ponownie z nowego kontraktu. Harmonogram kontraktów – w tabeli
+    /// <c>contract_rolls</c>. Pierwsze połączenie bez wpisów: przy rolowaniu przed wygaśnięciem (np. ES – 8 dni) dane od
+    /// chwili rolowania mogły pochodzić ze starego kontraktu (dawniej kontrakt do wygaśnięcia) – też je pobieramy ponownie.
+    /// </summary>
+    private static void ApplyContractRoll(MarketDataStore store, string symbol, int rollDays, IContinuousFutureSource source)
+    {
+        if (source.CurrentPeriod is not { } current)
+        {
+            return;
+        }
+
+        try
+        {
+            var last = store.LastContract(symbol);
+            var changed = last is null ? rollDays > 0 : !string.Equals(last, current.Contract.LocalSymbol, StringComparison.Ordinal);
+            if (changed && current.From is { } from && from < DateTimeOffset.UtcNow && store.HasData(symbol, from, DateTimeOffset.UtcNow))
+            {
+                var backup = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(store.FilePath) ?? ".",
+                    $"marketdata.roll-{symbol}-{current.Contract.LocalSymbol}-{DateTime.Now:yyyyMMdd-HHmmss}.db");
+                var (bars, ticks) = store.DeleteFrom(symbol, from, backup);
+                AppLog.Info("Rolowanie",
+                    $"{symbol}: kontrakt {current.Contract.LocalSymbol} od {TimeZoneInfo.ConvertTime(from, MarketProfile.Core.Calendar.UsMarketCalendar.Eastern):dd.MM.yyyy HH:mm} ET " +
+                    $"(wcześniej {last ?? "kontrakt do wygaśnięcia"}) – usunięto {bars:N0} świec i {ticks:N0} ticków starego kontraktu " +
+                    $"(kopia: {System.IO.Path.GetFileName(backup)}); dane pobierane ponownie z {current.Contract.LocalSymbol}");
+            }
+
+            store.SaveContractRolls(symbol, source.ContractSchedule);
+        }
+        catch (Exception ex)
+        {
+            AppLog.Error("Rolowanie", $"{symbol}: nie udało się uporządkować danych po zmianie kontraktu", ex);
+        }
     }
 
     /// <summary>

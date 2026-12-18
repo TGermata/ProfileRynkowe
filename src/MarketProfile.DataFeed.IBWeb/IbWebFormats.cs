@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using MarketProfile.Core;
 
 namespace MarketProfile.DataFeed.IBWeb;
 
@@ -65,15 +66,22 @@ public static class IbWebFormats
     }
 
     /// <summary>
-    /// Wybór kontraktu: najbliższy niewygasły (front month); gdy podano miesiąc RRRRMM – tylko kontrakty z datą wygaśnięcia
-    /// w tym miesiącu (dla większości kontraktów to miesiąc kontraktu). Kolejność: od najbliższego.
+    /// Wybór kontraktu: bez miesiąca – kontrakt bieżący według rolowania (<paramref name="rollDays"/> dni przed wygaśnięciem
+    /// przechodzimy na następny, <see cref="FuturesRoll"/>; 0 = najbliższy niewygasły); gdy podano miesiąc RRRRMM – tylko kontrakty
+    /// z datą wygaśnięcia w tym miesiącu (dla większości kontraktów to miesiąc kontraktu). Kolejność: od najbliższego.
+    /// Historia minutowa w Web API jest zawsze z bieżącego kontraktu (Web API nie podaje kontraktów wygasłych).
     /// </summary>
-    public static IReadOnlyList<IbWebFutureContract> OrderCandidates(IEnumerable<IbWebFutureContract> contracts, string contractMonth, DateTime today)
+    public static IReadOnlyList<IbWebFutureContract> OrderCandidates(IEnumerable<IbWebFutureContract> contracts, string contractMonth, DateTime today,
+        int rollDays = 0)
     {
         var todayNumber = int.Parse(today.ToString("yyyyMMdd", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
         var month = contractMonth.Trim();
+        var now = new DateTimeOffset(DateTime.SpecifyKind(today, DateTimeKind.Utc));
         return contracts
             .Where(c => c.ExpirationDate >= todayNumber)
+            .Where(c => month.Length > 0 || rollDays <= 0 ||
+                        FuturesRoll.ParseExpiry(c.ExpirationDate.ToString(CultureInfo.InvariantCulture)) is not { } expiry ||
+                        now < FuturesRoll.SwitchTime(expiry, rollDays))
             .Where(c => month.Length == 0 || c.ExpirationDate.ToString(CultureInfo.InvariantCulture).StartsWith(month, StringComparison.Ordinal))
             .OrderBy(c => c.ExpirationDate)
             .ToList();

@@ -25,14 +25,20 @@ public sealed partial class MainViewModel
     private IReadOnlyList<string> _fundamentalsRatioHeaders = [];
     private string _fundamentalsNextEarnings = string.Empty;
 
-    /// <summary>Wybrana podzakładka szczegółów (Kwartały, Wskaźniki, Branża, Insiderzy, Daty wyników).</summary>
+    /// <summary>Wybrana podzakładka szczegółów (Kwartały, Wskaźniki, Branża, Insiderzy, Daty wyników, Wykresy).</summary>
     public int FundamentalsDetailTab
     {
         get => _fundamentalsDetailTab;
         set
         {
-            if (SetProperty(ref _fundamentalsDetailTab, value) && value == FundamentalsIndustryDetailTab &&
-                _selectedFundamentalsCompany is { } row)
+            if (!SetProperty(ref _fundamentalsDetailTab, value))
+            {
+                return;
+            }
+
+            OnPropertyChanged(nameof(IsIndustryChartShown));
+            OnPropertyChanged(nameof(IsSeriesPanelShown));
+            if (value == FundamentalsIndustryDetailTab && _selectedFundamentalsCompany is { } row)
             {
                 RunSafely(LoadIndustryAsync(row), "Fundamenty – branża");
             }
@@ -184,7 +190,7 @@ public sealed partial class MainViewModel
         for (var i = 0; i < FundamentalRatios.All.Count; i++)
         {
             var definition = FundamentalRatios.All[i];
-            FundamentalsRatios.Add(new FundamentalsRatioView(definition.Name, definition.Formula,
+            FundamentalsRatios.Add(new FundamentalsRatioView(definition.Name, definition.Symbol, definition.Formula, definition.Description,
                 [.. columns.Select(c => FundamentalsFormat.Ratio(c[i], definition.Format))]));
         }
     }
@@ -219,8 +225,8 @@ public sealed partial class MainViewModel
     }
 }
 
-/// <summary>Wiersz wskaźnika: nazwa, wzór (podpowiedź) i wartości kolumn (tekst).</summary>
-public sealed record FundamentalsRatioView(string Name, string Formula, IReadOnlyList<string> Values)
+/// <summary>Wiersz wskaźnika: nazwa, symbol serii (do wykresu), wzór i opis (podpowiedź) oraz wartości kolumn (tekst).</summary>
+public sealed record FundamentalsRatioView(string Name, string Symbol, string Formula, string Description, IReadOnlyList<string> Values)
 {
     public string V0 => Values.ElementAtOrDefault(0) ?? string.Empty;
     public string V1 => Values.ElementAtOrDefault(1) ?? string.Empty;
@@ -231,6 +237,9 @@ public sealed record FundamentalsRatioView(string Name, string Formula, IReadOnl
     public string V6 => Values.ElementAtOrDefault(6) ?? string.Empty;
     public string V7 => Values.ElementAtOrDefault(7) ?? string.Empty;
     public string V8 => Values.ElementAtOrDefault(8) ?? string.Empty;
+
+    /// <summary>Brak wartości „Teraz” – w podpowiedzi wyjaśnienie, skąd puste pole.</summary>
+    public bool IsMissingNow => V0 is "" or "—";
 }
 
 /// <summary>Podsumowanie insiderów za okres (tekst).</summary>

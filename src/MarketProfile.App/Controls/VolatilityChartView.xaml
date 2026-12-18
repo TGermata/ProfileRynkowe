@@ -105,10 +105,11 @@
                              Background="Transparent" Foreground="#E6E9ED" FontWeight="SemiBold" BorderThickness="0,0,0,1"
                              BorderBrush="#3A4250" CaretBrush="#E6E9ED" VerticalContentAlignment="Center" ToolTip="Tytuł wykresu" />
                     <ToggleButton Content="30 min" Style="{StaticResource BarToggle}" IsChecked="{Binding IsIntraday}" IsEnabled="{Binding CanIntraday}"
+                                  Visibility="{Binding HasIntraday, Converter={StaticResource BoolToVisibility}}"
                                   ToolTip="Świece 30 min (sesja kasowa) – tylko gdy wszystkie serie są z SPX, VIX i VVIX.&#x0a;Wyłączone – świece dzienne." />
                     <ToggleButton Content="%" Style="{StaticResource BarToggle}" IsChecked="{Binding IsNormalized}"
                                   ToolTip="Włączone – serie znormalizowane: % zmiany od pierwszego widocznego punktu (porównanie serii o różnej skali).&#x0a;Wyłączone – wspólna oś wartości." />
-                    <ComboBox ItemsSource="{x:Static vm:VolatilityChartViewModel.RangeOptions}" DisplayMemberPath="Value" SelectedValuePath="Key"
+                    <ComboBox ItemsSource="{Binding RangeOptions}" DisplayMemberPath="Value" SelectedValuePath="Key"
                               SelectedValue="{Binding SelectedRange}" Width="78" Height="24" Margin="0,0,4,0" ToolTip="Zakres czasu (od najnowszego punktu wstecz)" />
                     <ToggleButton Content="▤ Podwykres" Style="{StaticResource BarToggle}" IsChecked="{Binding ShowSubChart}" Margin="0,0,4,0"
                                   ToolTip="Podwykres pod wykresem ze wskaźnikami (RSI, średnie, z-score, percentyl, ROC, formuły i spready).&#x0a;Kursor, zoom i przesuwanie są wspólne; granicę paneli można przeciągać." />
@@ -186,7 +187,7 @@
                             <TextBlock Text="Rodzaj" Foreground="#808894" />
                             <ComboBox ItemsSource="{x:Static vm:VolatilityChartViewModel.IndicatorKinds}" DisplayMemberPath="Value" SelectedValuePath="Key"
                                       SelectedValue="{Binding NewIndicatorKind}" Margin="0,2,0,6" />
-                            <TextBlock Text="Seria albo formuła (np. VIX, VIX/VIX3M, VIX3M-VIX)" Foreground="#808894" />
+                            <TextBlock Text="Seria albo formuła (symbole z listy po lewej, działania + − * / i nawiasy)" Foreground="#808894" />
                             <ComboBox ItemsSource="{Binding ExpressionOptions}" IsEditable="True" Text="{Binding NewIndicatorExpression, UpdateSourceTrigger=PropertyChanged}"
                                       Margin="0,2,0,6" />
                             <DockPanel Margin="0,0,0,6">
