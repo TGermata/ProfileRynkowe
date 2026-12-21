@@ -74,6 +74,70 @@ public sealed class StorageTests : IDisposable
     }
 
     [Fact]
+    public void Agregacja_WBazie_DajeTeSameSwieceCoZTickow()
+    {
+        // Losowe ticki przez kilkanaście minut (kilka w tej samej milisekundzie, minuty bez handlu, dwa źródła).
+        var random = new Random(7);
+        var ticks = new List<Tick>();
+        var time = T0.AddMilliseconds(-1500);
+        for (var i = 0; i < 2000; i++)
+        {
+            time = time.AddMilliseconds(random.Next(0, 4) == 0 ? 0 : random.Next(1, 1200) * (i % 500 == 0 ? 200 : 1));
+            ticks.Add(new Tick(time, 6000m + random.Next(-40, 40) * 0.25m, random.Next(1, 20)));
+        }
+
+        _store.InsertTicks("ES", ticks, MarketDataStore.SourceBroker);
+        _store.InsertTicks("ES", [new Tick(T0.AddSeconds(30), 1m, 99)], MarketDataStore.SourceTest);
+
+        var from = T0.AddMinutes(-1);
+        var to = time.AddMinutes(1);
+        foreach (var source in new string?[] { MarketDataStore.SourceBroker, null })
+        {
+            var expected = BarAggregator.ToMinuteBars(_store.ReadTicks("ES", from, to, source)).ToList();
+            var actual = _store.ReadTickMinuteBars("ES", from, to, source).ToList();
+            Assert.Equal(expected, actual);
+        }
+
+        var range = _store.GetDataRange("ES")!.Value;
+        Assert.Equal((range.From, range.To), _store.GetDataBounds("ES")!.Value);
+        Assert.Equal(_store.GetDataRange("ES", MarketDataStore.SourceTest)!.Value.From,
+            _store.GetDataBounds("ES", MarketDataStore.SourceTest)!.Value.From);
+        Assert.Null(_store.GetDataBounds("NQ"));
+    }
+
+    [Fact]
+    public void Retencja_UsuwaStareTicki_ZostawiajacSwiece()
+    {
+        var cutoff = T0.AddMinutes(10);
+        _store.InsertTicks("ES",
+        [
+            new Tick(T0.AddSeconds(5), 100m, 2), new Tick(T0.AddSeconds(40), 103m, 1), // minuta bez świecy
+            new Tick(T0.AddMinutes(1).AddSeconds(3), 101m, 1),                         // minuta ze świecą brokera
+            new Tick(cutoff.AddSeconds(1), 104m, 1),                                   // po granicy – zostaje
+        ], MarketDataStore.SourceBroker);
+        _store.InsertTicks("SPY", [new Tick(T0, 600m, 5)], MarketDataStore.SourceBroker);
+        _store.InsertBars("ES", [new Bar(T0.AddMinutes(1), 99m, 102m, 98m, 101m, 50)], MarketDataStore.SourceBroker);
+        _store.SaveHistoricalTicks("ES", T0.AddMinutes(-5), cutoff.AddMinutes(5), [], MarketDataStore.SourceBroker,
+            replaceExisting: false);
+
+        Assert.Equal(4, _store.DeleteTicksBefore(cutoff));
+
+        Assert.Equal(cutoff.AddSeconds(1), Assert.Single(_store.ReadTicks("ES", T0.AddDays(-1), T0.AddDays(1))).Time);
+        Assert.Empty(_store.ReadTicks("SPY", T0.AddDays(-1), T0.AddDays(1)));
+
+        var bars = _store.ReadBars("ES", T0, cutoff).ToList();
+        Assert.Equal(new Bar(T0, 100m, 103m, 100m, 103m, 3), bars[0]);             // zbudowana z usuwanych ticków
+        Assert.Equal(new Bar(T0.AddMinutes(1), 99m, 102m, 98m, 101m, 50), bars[1]); // świeca brokera bez zmian
+        Assert.Equal(600m, Assert.Single(_store.ReadBars("SPY", T0, cutoff)).Close);
+
+        var coverage = Assert.Single(_store.GetTickCoverage("ES"));
+        Assert.Equal(cutoff, coverage.From); // pokrycie przycięte do granicy
+
+        var (before, after) = _store.Compact();
+        Assert.True(after > 0 && after <= before);
+    }
+
+    [Fact]
     public async Task Rejestrator_ZapisujeTickiPoZatrzymaniu()
     {
         await using (var recorder = new MarketDataRecorder(_store, "ES", MarketDataStore.SourceBroker))

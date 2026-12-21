@@ -116,6 +116,21 @@ public sealed class ChartStyle
     /// <summary>Czy rysować POC (ramka wiersza, wyróżnione litery, wartość w nagłówku).</summary>
     public bool ShowPoc { get; init; } = true;
 
+    /// <summary>Czy w nagłówku profilu pokazywać dzień tygodnia.</summary>
+    public bool ShowWeekday { get; init; } = true;
+
+    /// <summary>Polski skrót dnia tygodnia: pon, wt, śr, czw, pt, sob, niedz.</summary>
+    public static string WeekdayShort(DateOnly date) => date.DayOfWeek switch
+    {
+        DayOfWeek.Monday => "pon",
+        DayOfWeek.Tuesday => "wt",
+        DayOfWeek.Wednesday => "śr",
+        DayOfWeek.Thursday => "czw",
+        DayOfWeek.Friday => "pt",
+        DayOfWeek.Saturday => "sob",
+        _ => "niedz",
+    };
+
     // --- Strzałki otwarcia i zamknięcia profilu ---
     public bool ShowOpenArrow { get; init; }
     public bool ShowCloseArrow { get; init; }
@@ -138,11 +153,24 @@ public sealed class ChartStyle
     public FontWeight TimerFontWeight { get; init; } = FontWeights.Bold;
     public Brush TimerBrush { get; init; } = Brushes.LightGreen;
 
+    // --- Wskaźnik tempa budowania TPO ---
+    public bool TempoGaugeEnabled { get; init; } = true;
+    public TempoGaugePosition TempoGaugePosition { get; init; } = TempoGaugePosition.UnderTimer;
+
     /// <summary>Pióro kreski połowy zakończonego okresu w trybie Split (null = kreska wyłączona).</summary>
     public Pen? SplitMidlinePen { get; init; }
 
     /// <summary>Pióro linii HalfBack – połowy wysokości profilu (null = linia wyłączona).</summary>
     public Pen? HalfBackPen { get; init; }
+
+    /// <summary>Krycie (%) linii poziomów profilu (HIGH / LOW / POC / HB / WEAK_…).</summary>
+    public int ProfileLineOpacity { get; init; } = 70;
+
+    /// <summary>Krycie (%) linii poziomów zapamiętanych w bazie (rysowanych z opisem na tle).</summary>
+    public int StoredLevelOpacity { get; init; } = 100;
+
+    /// <summary>Tło profilu wybranego w tabeli „Parametry profili”.</summary>
+    public Brush SelectedProfileBrush { get; init; } = Brushes.Transparent;
 
     /// <summary>Wzór kreskowania dla stylu linii (wspólny dla linii cenowych i HalfBack).</summary>
     public static DashStyle ToDashStyle(LineStyle style) => style switch
@@ -154,6 +182,20 @@ public sealed class ChartStyle
 
     public required Brush VolumeBrush { get; init; }
     public required Brush VolumePocBrush { get; init; }
+
+    // --- Profil różnicowy (delta) ---
+
+    /// <summary>Profil wolumenowy różnicowy (delta kupno − sprzedaż) zamiast tradycyjnego.</summary>
+    public bool VolumeDelta { get; init; }
+
+    public Brush DeltaBuyBrush { get; init; } = Brushes.SeaGreen;
+    public Brush DeltaSellBrush { get; init; } = Brushes.IndianRed;
+
+    /// <summary>Wiersz z największą |deltą| – pełny kolor (jak VPOC w profilu tradycyjnym).</summary>
+    public Brush DeltaBuyStrongBrush { get; init; } = Brushes.SeaGreen;
+    public Brush DeltaSellStrongBrush { get; init; } = Brushes.IndianRed;
+    public Pen? DeltaBuyOutlinePen { get; init; }
+    public Pen? DeltaSellOutlinePen { get; init; }
 
     /// <summary>
     /// Obrys słupków wolumenu – w kolorze słupków, ale wyraźniejszy (min. 70% krycia), żeby profil wolumenowy
@@ -235,6 +277,7 @@ public sealed class ChartStyle
         {
             ShowInitialBalance = settings.ShowInitialBalance,
             ShowPoc = settings.ShowPoc,
+            ShowWeekday = settings.ShowWeekday,
             ShowOpenArrow = settings.Arrows.ShowOpen,
             ShowCloseArrow = settings.Arrows.ShowClose,
             OpenArrowBrush = ColorUtil.ToBrush(settings.Arrows.OpenColor),
@@ -252,8 +295,14 @@ public sealed class ChartStyle
                 _ => FontWeights.Normal,
             },
             TimerBrush = ColorUtil.ToBrush(timer.Color),
+            TempoGaugeEnabled = settings.TempoGauge,
+            TempoGaugePosition = settings.TempoGaugePosition,
             SplitMidlinePen = midlinePen,
             HalfBackPen = halfBackPen,
+            ProfileLineOpacity = Math.Clamp(settings.ProfileLevelLines.Opacity, 5, 100),
+            StoredLevelOpacity = Math.Clamp(settings.ProfileLevelLines.StoredOpacity, 5, 100),
+            SelectedProfileBrush = ColorUtil.ToBrush(settings.SelectedProfileHighlight.Color,
+                Math.Clamp(settings.SelectedProfileHighlight.Opacity, 5, 100)),
             VolumeGap = volume.Gap,
             VolumeWidth = volume.Width,
             VolumeMirrored = volume.Mirrored,
@@ -262,6 +311,13 @@ public sealed class ChartStyle
             VolumeBrush = ColorUtil.ToBrush(volume.BarColor, volume.Opacity),
             VolumeOutlinePen = CreateOutline(volume.BarColor, Math.Max(volume.Opacity, 70)),
             VolumePocBrush = ColorUtil.ToBrush(volume.VpocColor, Math.Max(volume.Opacity, 80)),
+            VolumeDelta = settings.VolumeDisplay == VolumeDisplayKind.Delta,
+            DeltaBuyBrush = ColorUtil.ToBrush(volume.DeltaBuyColor, volume.Opacity),
+            DeltaSellBrush = ColorUtil.ToBrush(volume.DeltaSellColor, volume.Opacity),
+            DeltaBuyStrongBrush = ColorUtil.ToBrush(volume.DeltaBuyColor, Math.Max(volume.Opacity, 90)),
+            DeltaSellStrongBrush = ColorUtil.ToBrush(volume.DeltaSellColor, Math.Max(volume.Opacity, 90)),
+            DeltaBuyOutlinePen = CreateOutline(volume.DeltaBuyColor, Math.Max(volume.Opacity, 70)),
+            DeltaSellOutlinePen = CreateOutline(volume.DeltaSellColor, Math.Max(volume.Opacity, 70)),
             VolumeLabelsOnSession = settings.VolumeLabels.ShowOnSessionVolume,
             VolumeLabelsOnPeriod = settings.VolumeLabels.ShowOnPeriodVolume,
             VolumeLabelPosition = settings.VolumeLabels.Position,

@@ -1,0 +1,45 @@
+<UserControl x:Class="MarketProfile.App.Controls.EventFilterButton"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:MarketProfile.App.Controls">
+
+    <!-- Przycisk „▾ Filtr” z okienkiem filtra wydarzeń wykresu (DataContext: ChartEventFilterViewModel). -->
+
+
+    <Grid>
+        <ToggleButton x:Name="OpenButton" Content="▾ Filtr" Cursor="Hand" FontSize="13" Foreground="#C8CDD4"
+                      ToolTip="{Binding Summary}">
+            <ToggleButton.Template>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Box" Background="#262B33" BorderBrush="#3A4250" BorderThickness="1"
+                            MinWidth="38" Height="26" Margin="0,0,4,0" CornerRadius="3" Padding="8,0">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <!-- Filtr coś zawęża – pomarańczowa ramka. -->
+                        <DataTrigger Binding="{Binding IsActive}" Value="True">
+                            <Setter TargetName="Box" Property="BorderBrush" Value="#FF9800" />
+                            <Setter Property="Foreground" Value="#FFB74D" />
+                        </DataTrigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="#3A4F6B" />
+                        </Trigger>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Box" Property="BorderBrush" Value="#7A95B8" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Opacity" Value="0.45" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </ToggleButton.Template>
+        </ToggleButton>
+
+        <Popup IsOpen="{Binding IsChecked, ElementName=OpenButton, Mode=TwoWay}" PlacementTarget="{Binding ElementName=OpenButton}"
+               Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+            <Border Background="#1E2229" BorderBrush="#3A4250" BorderThickness="1" CornerRadius="4" Padding="12,8,12,10" MinWidth="230">
+                <local:EventFilterPanel />
+            </Border>
+        </Popup>
+    </Grid>
+</UserControl>

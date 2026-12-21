@@ -42,6 +42,24 @@ public class ProfileTests
     }
 
     [Fact]
+    public void Builder_ListaProfiliJestNiezmiennaMigawka()
+    {
+        var builder = new ProfileBuilder(new ProfileSettings { TicksPerRow = 4 });
+        builder.ProcessTick(TickAt(12, 9, 30, 100m));
+
+        var before = builder.Profiles;
+        Assert.Same(before, builder.Profiles); // bez nowego profilu – ta sama lista, bez kopiowania
+
+        builder.ProcessTick(TickAt(12, 10, 0, 101m)); // ten sam profil
+        Assert.Same(before, builder.Profiles);
+
+        builder.ProcessTick(TickAt(13, 3, 0, 95m)); // nowa sesja (nocna) – nowa lista, stara się nie zmienia
+        Assert.Single(before);
+        Assert.Equal(2, builder.Profiles.Count);
+        Assert.Equal("Nocna", builder.Profiles[1].Session.Name);
+    }
+
+    [Fact]
     public void Builder_PrzypisujeLiteryIOddzielaSesje()
     {
         var builder = new ProfileBuilder(new ProfileSettings { TicksPerRow = 4 }); // wiersz = 1 punkt

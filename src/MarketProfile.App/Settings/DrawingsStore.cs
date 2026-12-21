@@ -23,8 +23,11 @@ public sealed record InstrumentDrawings
 /// </summary>
 public static class DrawingsStore
 {
-    private static readonly string FilePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MarketProfile", "drawings.json");
+    private static readonly string Folder = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "MarketProfile");
+
+    /// <summary>Rysunki sesji na żywo i – osobno – symulacji (pełne rozdzielenie: zmiany w jednej nie dotykają drugiej).</summary>
+    private static string FilePath(bool simulation) => Path.Combine(Folder, simulation ? "drawings-sim.json" : "drawings.json");
 
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -33,28 +36,24 @@ public static class DrawingsStore
     };
 
     /// <summary>Wczytuje elementy wszystkich instrumentów (symbol -> elementy).</summary>
-    public static Dictionary<string, InstrumentDrawings> Load()
+    /// <remarks>Uszkodzony plik: kopia zapasowa + komunikat i pusta lista (patrz <see cref="JsonFileStore"/>).</remarks>
+    public static Dictionary<string, InstrumentDrawings> Load(bool simulation)
     {
-        try
+        var drawings = JsonFileStore.Read<Dictionary<string, InstrumentDrawings>>(FilePath(simulation), JsonOptions) ?? [];
+
+        // Opisy linii poziomów w starym formacie (NAZWA_dd:MM:yy) → NAZWA_dd.MM.yyyy; zapis przy najbliższym zapisie rysunków.
+        foreach (var (symbol, d) in drawings.ToList())
         {
-            if (File.Exists(FilePath))
+            if (d.Lines.Any(l => WeakLevel.MigrateLabel(l.Label) != l.Label))
             {
-                return JsonSerializer.Deserialize<Dictionary<string, InstrumentDrawings>>(File.ReadAllText(FilePath), JsonOptions)
-                       ?? [];
+                drawings[symbol] = d with { Lines = [.. d.Lines.Select(l => l with { Label = WeakLevel.MigrateLabel(l.Label)! })] };
             }
         }
-        catch (Exception)
-        {
-            // Uszkodzony plik – zaczynamy od pustej listy.
-        }
 
-        return [];
+        return drawings;
     }
 
-    /// <summary>Zapisuje elementy wszystkich instrumentów.</summary>
-    public static void Save(Dictionary<string, InstrumentDrawings> drawings)
-    {
-        Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
-        File.WriteAllText(FilePath, JsonSerializer.Serialize(drawings, JsonOptions));
-    }
+    /// <summary>Zapisuje elementy wszystkich instrumentów (atomowo; błąd zapisu jest zgłaszany, nie rzucany).</summary>
+    public static void Save(Dictionary<string, InstrumentDrawings> drawings, bool simulation) =>
+        JsonFileStore.Write(FilePath(simulation), drawings, JsonOptions);
 }

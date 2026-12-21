@@ -1,0 +1,425 @@
+﻿<UserControl x:Class="MarketProfile.App.Controls.FundamentalsView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="clr-namespace:MarketProfile.App.Controls"
+             xmlns:core="clr-namespace:MarketProfile.Core;assembly=MarketProfile.Core">
+
+    <!-- Zakładka „Fundamenty” (DataContext = MainViewModel): u góry obserwowane spółki z wyceną, niżej kwartały
+         wybranej spółki (tabela) i wykres przychodów / zysku oraz EPS. Dane: SEC EDGAR (wyniki), IB (ceny). -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="Visible" />
+        <!-- Przełącznik „Wyniki | Cena”, „D | W” – przycisk z zaznaczeniem. -->
+        <Style x:Key="ChartSwitch" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#C8CDD4" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Box" Background="#262B33" BorderBrush="#3A4250" BorderThickness="1"
+                                MinWidth="34" Height="24" Margin="0,0,4,0" CornerRadius="3" Padding="8,0">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Box" Property="Background" Value="#3A5F8F" />
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#5A8AC4" />
+                                <Setter Property="Foreground" Value="White" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Box" Property="BorderBrush" Value="#6A7484" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="FundGrid" TargetType="DataGrid">
+            <Setter Property="AutoGenerateColumns" Value="False" />
+            <Setter Property="IsReadOnly" Value="True" />
+            <Setter Property="HeadersVisibility" Value="Column" />
+            <Setter Property="GridLinesVisibility" Value="Horizontal" />
+            <Setter Property="CanUserReorderColumns" Value="False" />
+            <Setter Property="SelectionMode" Value="Single" />
+            <Setter Property="Background" Value="#14171C" />
+            <Setter Property="AlternationCount" Value="2" />
+            <Setter Property="Foreground" Value="#C8CDD4" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="HorizontalGridLinesBrush" Value="#262B33" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="RowStyle">
+                <Setter.Value>
+                    <Style TargetType="DataGridRow">
+                        <Setter Property="Background" Value="#181C22" />
+                        <Style.Triggers>
+                            <Trigger Property="AlternationIndex" Value="1">
+                                <Setter Property="Background" Value="#1C2027" />
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="DataGridColumnHeader">
+            <Setter Property="Background" Value="#1E2229" />
+            <Setter Property="Foreground" Value="#808894" />
+            <Setter Property="Padding" Value="10,5" />
+            <Setter Property="BorderBrush" Value="#2C313A" />
+            <Setter Property="BorderThickness" Value="0,0,1,1" />
+        </Style>
+        <Style TargetType="DataGridCell">
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="10,3" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="DataGridCell">
+                        <Border Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
+                            <ContentPresenter />
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsSelected" Value="True">
+                    <Setter Property="Background" Value="#24405F" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="Num" TargetType="TextBlock">
+            <Setter Property="HorizontalAlignment" Value="Right" />
+        </Style>
+        <Style x:Key="RevenueDiff" TargetType="TextBlock" BasedOn="{StaticResource Num}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding RevenueSign}" Value="1">
+                    <Setter Property="Foreground" Value="#30C070" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding RevenueSign}" Value="-1">
+                    <Setter Property="Foreground" Value="#E05050" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="EpsDiff" TargetType="TextBlock" BasedOn="{StaticResource Num}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding EpsSign}" Value="1">
+                    <Setter Property="Foreground" Value="#30C070" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding EpsSign}" Value="-1">
+                    <Setter Property="Foreground" Value="#E05050" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="SignNum" TargetType="TextBlock" BasedOn="{StaticResource Num}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Sign}" Value="1">
+                    <Setter Property="Foreground" Value="#30C070" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Sign}" Value="-1">
+                    <Setter Property="Foreground" Value="#E05050" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="InsiderNum" TargetType="TextBlock" BasedOn="{StaticResource Num}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding InsiderSign}" Value="1">
+                    <Setter Property="Foreground" Value="#30C070" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding InsiderSign}" Value="-1">
+                    <Setter Property="Foreground" Value="#E05050" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <!-- Wewnętrzne zakładki szczegółów spółki (ciemne, płaskie). -->
+        <Style x:Key="DetailTabs" TargetType="TabControl">
+            <Setter Property="Background" Value="#14171C" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="Padding" Value="0" />
+        </Style>
+        <Style TargetType="TabItem">
+            <Setter Property="Foreground" Value="#A0A8B4" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TabItem">
+                        <Border x:Name="Bd" Background="#1E2229" BorderBrush="#2C313A" BorderThickness="0,0,1,0" Padding="12,4">
+                            <ContentPresenter ContentSource="Header" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#24405F" />
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Foreground" Value="#FFFFFF" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid Background="#14171C">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="2*" MinHeight="90" />
+            <RowDefinition Height="5" />
+            <RowDefinition Height="3*" MinHeight="120" />
+        </Grid.RowDefinitions>
+
+        <!-- Pasek: dodanie spółki, odświeżenie, stan pobierania. -->
+        <Border Grid.Row="0" Background="#1E2229" BorderBrush="#2C313A" BorderThickness="0,0,0,1" Padding="8,6">
+            <DockPanel>
+                <TextBlock Text="Spółka (ticker)" Foreground="#808894" VerticalAlignment="Center" Margin="0,0,6,0" />
+                <TextBox Text="{Binding NewFundamentalsTicker, UpdateSourceTrigger=PropertyChanged}" Width="90" Height="24"
+                         VerticalContentAlignment="Center" CharacterCasing="Upper"
+                         ToolTip="Ticker spółki z USA jak w IB, np. AAPL, MSFT, BRK B. Enter – dodaj do listy.">
+                    <TextBox.InputBindings>
+                        <KeyBinding Key="Enter" Command="{Binding AddFundamentalsTickerCommand}" />
+                    </TextBox.InputBindings>
+                </TextBox>
+                <Button Content="Dodaj" Padding="10,1" Margin="4,0,0,0" Command="{Binding AddFundamentalsTickerCommand}" />
+                <Button Content="⟳ Odśwież" Padding="10,1" Margin="12,0,0,0" Command="{Binding RefreshFundamentalsCommand}"
+                        ToolTip="Pobierz ponownie dane wszystkich spółek z SEC EDGAR i ceny z IB.&#x0a;Samoczynnie – po wejściu na zakładkę, gdy dane mają ponad dobę." />
+                <TextBlock Text="{Binding FundamentalsStatus}" Foreground="#A0A8B4" VerticalAlignment="Center" Margin="14,0,0,0"
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding FundamentalsStatus}" />
+            </DockPanel>
+        </Border>
+
+        <!-- Obserwowane spółki i bieżąca wycena (cena – ostatnie zamknięcie z IB; TTM – 4 ostatnie kwartały z SEC). -->
+        <DataGrid Grid.Row="1" Style="{StaticResource FundGrid}" ItemsSource="{Binding FundamentalsCompanies}"
+                  SelectedItem="{Binding SelectedFundamentalsCompany, Mode=TwoWay}">
+            <DataGrid.Columns>
+                <DataGridTemplateColumn Width="34">
+                    <DataGridTemplateColumn.CellTemplate>
+                        <DataTemplate>
+                            <Button Content="✕" Width="20" Height="20" Background="Transparent" BorderThickness="0" Foreground="#808894"
+                                    Cursor="Hand" ToolTip="Usuń spółkę z listy (dane w bazie zostają)"
+                                    Command="{Binding DataContext.RemoveFundamentalsTickerCommand, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                    CommandParameter="{Binding}" />
+                        </DataTemplate>
+                    </DataGridTemplateColumn.CellTemplate>
+                </DataGridTemplateColumn>
+                <DataGridTextColumn Header="Ticker" Binding="{Binding Ticker}" Width="70" FontWeight="SemiBold" />
+                <DataGridTextColumn Header="Spółka" Binding="{Binding Name}" Width="200" />
+                <DataGridTextColumn Header="Cena" Binding="{Binding Price}" Width="80" ElementStyle="{StaticResource Num}" />
+                <DataGridTextColumn Header="Kapitalizacja" Binding="{Binding MarketCap}" Width="110" ElementStyle="{StaticResource Num}" />
+                <DataGridTextColumn Header="P/E" Binding="{Binding Pe}" Width="60" ElementStyle="{StaticResource Num}" />
+                <DataGridTextColumn Header="P/S" Binding="{Binding Ps}" Width="60" ElementStyle="{StaticResource Num}" />
+                <DataGridTextColumn Header="P/B" Binding="{Binding Pb}" Width="60" ElementStyle="{StaticResource Num}" />
+                <DataGridTextColumn Header="EV/EBITDA" Binding="{Binding EvEbitda}" Width="85" ElementStyle="{StaticResource Num}" />
+                <DataGridTextColumn Header="Dywidenda" Binding="{Binding DividendYield}" Width="85" ElementStyle="{StaticResource Num}" />
+                <DataGridTextColumn Header="Ost. kwartał" Binding="{Binding LastQuarter}" Width="95" />
+                <DataGridTextColumn Header="Insiderzy 3 mies." Binding="{Binding Insiders}" Width="115" ElementStyle="{StaticResource InsiderNum}" />
+                <DataGridTextColumn Header="Następne wyniki" Binding="{Binding NextEarnings}" Width="110" />
+                <DataGridTextColumn Header="Stan" Binding="{Binding Status}" Width="*" Foreground="#E0A050" />
+            </DataGrid.Columns>
+        </DataGrid>
+
+        <GridSplitter Grid.Row="2" HorizontalAlignment="Stretch" Background="#2C313A" ResizeDirection="Rows" />
+
+        <!-- Szczegóły wybranej spółki: kwartały (lewo) i wykres (prawo). -->
+        <Grid Grid.Row="3">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="3*" MinWidth="300" />
+                <ColumnDefinition Width="5" />
+                <ColumnDefinition Width="2*" MinWidth="250" />
+            </Grid.ColumnDefinitions>
+
+            <DockPanel Grid.Column="0">
+                <Border DockPanel.Dock="Top" Background="#1E2229" Padding="8,4">
+                    <TextBlock Foreground="#E6E9ED" FontWeight="SemiBold" Text="{Binding FundamentalsTitle}" />
+                </Border>
+                <TabControl Style="{StaticResource DetailTabs}" SelectedIndex="{Binding FundamentalsDetailTab}">
+                    <TabItem Header="Kwartały">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Bottom" Margin="8,3" FontSize="11" Foreground="#5A6270"
+                                       Text="* kwartał wyliczony z raportu rocznego / narastającego (EPS przybliżony)" />
+                            <DataGrid Style="{StaticResource FundGrid}" ItemsSource="{Binding FundamentalsQuarters}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Koniec kwartału" Binding="{Binding End}" Width="110" />
+                                    <DataGridTextColumn Header="Przychody" Binding="{Binding Revenue}" Width="95" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="r/r" Binding="{Binding RevenueYoY}" Width="80" ElementStyle="{StaticResource RevenueDiff}" />
+                                    <DataGridTextColumn Header="Marża brutto" Binding="{Binding GrossMargin}" Width="95" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Marża oper." Binding="{Binding OperatingMargin}" Width="90" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Marża netto" Binding="{Binding NetMargin}" Width="90" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Zysk netto" Binding="{Binding NetIncome}" Width="95" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="EPS" Binding="{Binding Eps}" Width="60" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="EPS r/r" Binding="{Binding EpsYoY}" Width="82" ElementStyle="{StaticResource EpsDiff}" />
+                                    <DataGridTextColumn Header="EPS TTM" Binding="{Binding EpsTtm}" Width="70" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="FCF" Binding="{Binding FreeCashFlow}" Width="95" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Cena" Binding="{Binding Price}" Width="70" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="P/E" Binding="{Binding Pe}" Width="60" ElementStyle="{StaticResource Num}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </TabItem>
+
+                    <TabItem Header="Wskaźniki">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Bottom" Margin="8,3" FontSize="11" Foreground="#5A6270" TextWrapping="Wrap"
+                                       Text="Przepływy z 4 ostatnich kwartałów (TTM), bilans na koniec kwartału. „Teraz” – ostatni kwartał i ostatnia cena z IB. Wzór – w podpowiedzi nad nazwą wskaźnika." />
+                            <DataGrid x:Name="RatiosGrid" Style="{StaticResource FundGrid}" ItemsSource="{Binding FundamentalsRatios}">
+                                <DataGrid.Columns>
+                                    <DataGridTemplateColumn Header="Wskaźnik" Width="230">
+                                        <DataGridTemplateColumn.CellTemplate>
+                                            <DataTemplate>
+                                                <TextBlock Text="{Binding Name}" ToolTip="{Binding Formula}" />
+                                            </DataTemplate>
+                                        </DataGridTemplateColumn.CellTemplate>
+                                    </DataGridTemplateColumn>
+                                    <DataGridTextColumn Binding="{Binding V0}" Width="80" ElementStyle="{StaticResource Num}" FontWeight="SemiBold" />
+                                    <DataGridTextColumn Binding="{Binding V1}" Width="80" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Binding="{Binding V2}" Width="80" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Binding="{Binding V3}" Width="80" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Binding="{Binding V4}" Width="80" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Binding="{Binding V5}" Width="80" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Binding="{Binding V6}" Width="80" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Binding="{Binding V7}" Width="80" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Binding="{Binding V8}" Width="80" ElementStyle="{StaticResource Num}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </TabItem>
+
+                    <TabItem Header="Branża">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="{Binding FundamentalsIndustryInfo}" Foreground="#A0A8B4" Margin="8,5" TextWrapping="Wrap" />
+                            <DataGrid Grid.Row="1" Style="{StaticResource FundGrid}" ItemsSource="{Binding FundamentalsIndustryStats}" MaxHeight="190">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Wskaźnik (kwartał)" Binding="{Binding Name}" Width="180" />
+                                    <DataGridTextColumn Header="Spółka" Binding="{Binding Company}" Width="85" ElementStyle="{StaticResource SignNum}" />
+                                    <DataGridTextColumn Header="Mediana branży" Binding="{Binding Median}" Width="115" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Percentyl" Binding="{Binding Percentile}" Width="80" ElementStyle="{StaticResource SignNum}" />
+                                    <DataGridTextColumn Header="Spółek" Binding="{Binding Count}" Width="65" ElementStyle="{StaticResource Num}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <DataGrid Grid.Row="2" Style="{StaticResource FundGrid}" ItemsSource="{Binding FundamentalsPeers}" Margin="0,6,0,0">
+                                <DataGrid.RowStyle>
+                                    <Style TargetType="DataGridRow">
+                                        <Setter Property="Background" Value="#181C22" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                <Setter Property="Background" Value="#2A3A52" />
+                                                <Setter Property="FontWeight" Value="SemiBold" />
+                                                <Setter Property="Foreground" Value="#FFFFFF" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DataGrid.RowStyle>
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Spółka z branży" Binding="{Binding Name}" Width="230" />
+                                    <DataGridTextColumn Header="Przychody (kw.)" Binding="{Binding Revenue}" Width="110" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="r/r" Binding="{Binding RevenueYoY}" Width="80" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Marża brutto" Binding="{Binding GrossMargin}" Width="95" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Marża oper." Binding="{Binding OperatingMargin}" Width="90" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Marża netto" Binding="{Binding NetMargin}" Width="90" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="R&amp;D" Binding="{Binding Rnd}" Width="65" ElementStyle="{StaticResource Num}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </TabItem>
+
+                    <TabItem Header="Insiderzy">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <DataGrid Grid.Row="0" Style="{StaticResource FundGrid}" ItemsSource="{Binding FundamentalsInsiderSummary}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Okres" Binding="{Binding Period}" Width="80" />
+                                    <DataGridTextColumn Header="Kupno na rynku (wartość)" Binding="{Binding Buys}" Width="170" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Kupujących osób" Binding="{Binding Buyers}" Width="120" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Sprzedaż na rynku (wartość)" Binding="{Binding Sells}" Width="185" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Saldo" Binding="{Binding Net}" Width="100" ElementStyle="{StaticResource SignNum}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <CheckBox Grid.Row="1" Content="Tylko kupno i sprzedaż na rynku (P / S) – bez przyznań akcji, opcji, podatku i darowizn"
+                                      IsChecked="{Binding InsidersOpenMarketOnly}" Foreground="#A0A8B4" Margin="8,6" />
+                            <DataGrid Grid.Row="2" Style="{StaticResource FundGrid}" ItemsSource="{Binding FundamentalsInsiderTrades}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Data" Binding="{Binding Date}" Width="85" />
+                                    <DataGridTextColumn Header="Osoba" Binding="{Binding Owner}" Width="160" />
+                                    <DataGridTextColumn Header="Rola" Binding="{Binding Relation}" Width="170" />
+                                    <DataGridTextColumn Header="Rodzaj" Binding="{Binding Kind}" Width="150" ElementStyle="{StaticResource SignNum}" />
+                                    <DataGridTextColumn Header="Akcje" Binding="{Binding Shares}" Width="90" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Cena" Binding="{Binding Price}" Width="70" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Wartość" Binding="{Binding Value}" Width="90" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Stan po" Binding="{Binding OwnedAfter}" Width="95" ElementStyle="{StaticResource Num}" />
+                                    <DataGridTextColumn Header="Plan 10b5-1" Binding="{Binding Plan}" Width="85" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </TabItem>
+
+                    <TabItem Header="Daty wyników">
+                        <DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Text="{Binding FundamentalsNextEarnings}" Foreground="#E6E9ED" Margin="8,5" />
+                            <TextBlock DockPanel.Dock="Bottom" Margin="8,3" FontSize="11" Foreground="#5A6270" TextWrapping="Wrap"
+                                       Text="Z raportów 8-K (pozycja 2.02). Godzina – przyjęcie raportu przez SEC (ET). Reakcja – zamknięcie pierwszej sesji po publikacji względem poprzedniej sesji (ceny z IB)." />
+                            <DataGrid Style="{StaticResource FundGrid}" ItemsSource="{Binding FundamentalsEarnings}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Data" Binding="{Binding Date}" Width="130" />
+                                    <DataGridTextColumn Header="Godz. (ET)" Binding="{Binding Time}" Width="80" />
+                                    <DataGridTextColumn Header="Pora" Binding="{Binding Timing}" Width="120" />
+                                    <DataGridTextColumn Header="Sesja reakcji" Binding="{Binding ReactionDay}" Width="100" />
+                                    <DataGridTextColumn Header="Reakcja" Binding="{Binding Reaction}" Width="80" ElementStyle="{StaticResource SignNum}" />
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </DockPanel>
+                    </TabItem>
+                </TabControl>
+            </DockPanel>
+
+            <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Background="#2C313A" ResizeDirection="Columns" />
+
+            <DockPanel Grid.Column="2">
+                <!-- Wykres wyników kwartalnych albo ceny spółki (z insiderami i datami wyników). -->
+                <Border DockPanel.Dock="Top" Background="#1E2229" Padding="8,5" BorderBrush="#2C313A" BorderThickness="0,0,0,1">
+                    <StackPanel Orientation="Horizontal">
+                        <RadioButton GroupName="FundChart" Content="Wyniki" Style="{StaticResource ChartSwitch}"
+                                     IsChecked="{Binding FundamentalsResultsChart}" ToolTip="Przychody, zysk i EPS kwartalnie" />
+                        <RadioButton GroupName="FundChart" Content="Cena" Style="{StaticResource ChartSwitch}"
+                                     IsChecked="{Binding FundamentalsPriceChart}" ToolTip="Świece spółki z transakcjami insiderów i datami wyników" />
+                        <StackPanel Orientation="Horizontal" Margin="14,0,0,0"
+                                    Visibility="{Binding FundamentalsPriceChart, Converter={StaticResource Visible}}">
+                            <RadioButton GroupName="FundInterval" Content="D" Style="{StaticResource ChartSwitch}"
+                                         IsChecked="{Binding FundamentalsPriceDaily}" ToolTip="Świece dzienne" />
+                            <RadioButton GroupName="FundInterval" Content="W" Style="{StaticResource ChartSwitch}"
+                                         IsChecked="{Binding FundamentalsPriceWeekly}" ToolTip="Świece tygodniowe" />
+                            <CheckBox Content="Insiderzy" IsChecked="{Binding InsidersOnChart}" Foreground="#C8CDD4"
+                                      VerticalAlignment="Center" Margin="14,0,0,0"
+                                      ToolTip="Transakcje insiderów na rynku (formularze 4) – także na wykresie D/W/M, gdy instrumentem jest akcja" />
+                            <TextBlock VerticalAlignment="Center" Margin="12,0,0,0" FontSize="12" Foreground="#8A93A0"
+                                       ToolTip="▲ kupno na rynku pod świecą, ▼ sprzedaż nad świecą; pusty ▽ – sprzedaż wyłącznie z planu 10b5-1 (zaplanowana z góry). Wielkość trójkąta rośnie z wartością transakcji. Pionowe linie – publikacje wyników z reakcją ceny. Szczegóły – po najechaniu na świecę.">
+                                <Run Text="▲ kupno" Foreground="#3FD06A" /><Run Text="  " /><Run Text="▼ sprzedaż" Foreground="#FF5C5C" /><Run Text="  ▽ plan 10b5-1" />
+                            </TextBlock>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+                <Grid>
+                    <controls:SeriesChartControl Lines="{Binding FundamentalsLines}" SubLines="{Binding FundamentalsSubLines}"
+                                                 ShowSubChart="True" Interval="{x:Static core:BarInterval.Month}"
+                                                 Visibility="{Binding FundamentalsResultsChart, Converter={StaticResource Visible}}"
+                                                 EmptyText="Brak danych kwartalnych – dodaj spółkę i kliknij „Odśwież”" />
+                    <controls:CandleChartControl Bars="{Binding FundamentalsPriceBars}"
+                                                 Interval="{Binding FundamentalsPriceInterval}"
+                                                 TickSize="0.01"
+                                                 Appearance="{Binding CandleAppearance}"
+                                                 EmptyText="{Binding FundamentalsPriceEmptyText}"
+                                                 EventMarkers="{Binding FundamentalsPriceEvents}"
+                                                 InsiderMarkers="{Binding FundamentalsInsiderDays}"
+                                                 MarkerBrush="{Binding CandleMarkerBrush}"
+                                                 SpecialMarkerBrush="{Binding CalendarSpecialBrush}"
+                                                 Visibility="{Binding FundamentalsPriceChart, Converter={StaticResource Visible}}" />
+                </Grid>
+            </DockPanel>
+        </Grid>
+    </Grid>
+</UserControl>
