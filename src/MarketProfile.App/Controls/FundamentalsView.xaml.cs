@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -15,6 +15,16 @@ public partial class FundamentalsView : UserControl
     {
         InitializeComponent();
         DataContextChanged += OnDataContextChanged;
+        IsVisibleChanged += OnIsVisibleChanged;
+    }
+
+    /// <summary>Wyjście z zakładki – pusta wyszukiwarka się zamyka (po powrocie nie zasłania tabeli).</summary>
+    private void OnIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (e.NewValue is false && _model is { FundamentalsSearchText.Length: 0 })
+        {
+            _model.IsFundamentalsSearchOpen = false;
+        }
     }
 
     /// <summary>Nagłówki kolumn wskaźników („Teraz” i daty kwartałów) – DataGrid nie wiąże nagłówków kolumn, więc z kodu.</summary>
@@ -53,7 +63,11 @@ public partial class FundamentalsView : UserControl
         }
     }
 
-    private void OnSearchBoxFocused(object sender, KeyboardFocusChangedEventArgs e)
+    /// <summary>
+    /// Kliknięcie w pole otwiera wyniki (nie samo uzyskanie fokusu – po wejściu na zakładkę WPF ustawia fokus na tym polu,
+    /// a wyszukiwarka ma się otwierać tylko na działanie użytkownika; wpisanie tekstu też ją otwiera).
+    /// </summary>
+    private void OnSearchBoxClicked(object sender, MouseButtonEventArgs e)
     {
         if (_model is not null)
         {
@@ -71,6 +85,10 @@ public partial class FundamentalsView : UserControl
 
         switch (e.Key)
         {
+            case Key.Down when !_model.IsFundamentalsSearchOpen:
+                _model.IsFundamentalsSearchOpen = true;
+                e.Handled = true;
+                break;
             case Key.Escape:
                 _model.IsFundamentalsSearchOpen = false;
                 e.Handled = true;

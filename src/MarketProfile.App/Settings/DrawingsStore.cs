@@ -53,7 +53,36 @@ public static class DrawingsStore
         return drawings;
     }
 
+    /// <summary>
+    /// Przestawia na lewo opisy zapisanych linii WEAK_… – wszystkie instrumenty, na żywo i w symulacji. False = nieudany zapis.
+    /// </summary>
+    public static bool MoveWeakLabelsLeft()
+    {
+        var saved = true;
+        foreach (var simulation in new[] { false, true })
+        {
+            var drawings = Load(simulation);
+            var changed = false;
+            foreach (var (symbol, d) in drawings.ToList())
+            {
+                var lines = d.Lines.Select(WeakLevel.MoveLabelLeft).ToList();
+                if (!lines.SequenceEqual(d.Lines))
+                {
+                    drawings[symbol] = d with { Lines = lines };
+                    changed = true;
+                }
+            }
+
+            if (changed)
+            {
+                saved &= Save(drawings, simulation);
+            }
+        }
+
+        return saved;
+    }
+
     /// <summary>Zapisuje elementy wszystkich instrumentów (atomowo; błąd zapisu jest zgłaszany, nie rzucany).</summary>
-    public static void Save(Dictionary<string, InstrumentDrawings> drawings, bool simulation) =>
+    public static bool Save(Dictionary<string, InstrumentDrawings> drawings, bool simulation) =>
         JsonFileStore.Write(FilePath(simulation), drawings, JsonOptions);
 }

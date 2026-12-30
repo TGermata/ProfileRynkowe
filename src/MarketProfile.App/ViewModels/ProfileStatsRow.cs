@@ -130,19 +130,6 @@ public sealed class ProfileStatsRow
         _ => "–",
     };
 
-    /// <summary>Krótki opis relacji wartości (do opisu pod profilem): np. „VA ↑ wyżej”.</summary>
-    public static string ValueMigrationShort(ValueMigration migration) => migration switch
-    {
-        Core.ValueMigration.Higher => "VA ↑ wyżej",
-        Core.ValueMigration.OverlappingHigher => "VA ↗ pokr. wyżej",
-        Core.ValueMigration.OverlappingLower => "VA ↘ pokr. niżej",
-        Core.ValueMigration.Lower => "VA ↓ niżej",
-        Core.ValueMigration.Inside => "VA ↔ węższa",
-        Core.ValueMigration.Outside => "VA ⇕ szersza",
-        Core.ValueMigration.TrendDay => "Trend – VA pominięta",
-        _ => string.Empty,
-    };
-
     public string Halfback => P(Stats.Halfback);
     public string PreviousClose => P(Stats.PreviousClose);
     public string PreviousSettle => P(Stats.PreviousSettle);

@@ -53,6 +53,12 @@ public sealed record PriceLine
     /// <summary>Czy linia jest zablokowana – zablokowanej linii nie da się przesunąć myszą.</summary>
     public bool IsLocked { get; init; }
 
+    /// <summary>
+    /// Początek profilu (<see cref="ProfileSnapshot.PartStart"/>), z którego dodano linię poziomu; null – linia ręczna
+    /// albo zapisana w starszej wersji. Opis z datą nie wystarcza: noc, dzień i części profilu mają tę samą datę.
+    /// </summary>
+    public DateTime? SourceStart { get; init; }
+
     /// <summary>Ustawienia alarmu – linia z alarmem jest poziomem alarmowym (null = zwykła linia).</summary>
     public PriceAlert? Alert { get; init; }
 

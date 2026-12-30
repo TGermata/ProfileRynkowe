@@ -102,8 +102,14 @@ public sealed record Instrument
     /// <summary>Słaby profil (WEAK_PROFILE): szczyty (albo doły) dwóch kolejnych sesji kasowych różnią się mniej niż o tyle wierszy TPO.</summary>
     public int WeakProfileRows { get; init; } = 2;
 
-    /// <summary>Słaby poziom przestaje obowiązywać, gdy późniejsza cena przejdzie za niego o co najmniej tyle wierszy TPO.</summary>
+    /// <summary>Słaby poziom przestaje obowiązywać, gdy późniejsza cena sesji kasowej przejdzie za niego o co najmniej tyle wierszy TPO.</summary>
     public int WeakCrossRows { get; init; } = 2;
+
+    /// <summary>
+    /// Krok równych poziomów na wykresie (w punktach ceny): linie na jego wielokrotnościach, co dziesiąta wyróżniona –
+    /// 100 daje 7600, 7700… i główne 7000, 8000.
+    /// </summary>
+    public decimal RoundLevelStep { get; init; } = 100m;
 
     /// <summary>
     /// Czy po połączeniu z brokerem pobierać w tle historię tego instrumentu do lokalnej bazy

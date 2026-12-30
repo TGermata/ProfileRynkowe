@@ -73,6 +73,9 @@ public sealed class InstrumentEditorViewModel : ObservableObject
     public string WeakProfileRows { get; set; } = string.Empty;
     public string WeakCrossRows { get; set; } = string.Empty;
 
+    /// <summary>Krok równych poziomów na wykresie (w punktach ceny).</summary>
+    public string RoundLevelStep { get; set; } = string.Empty;
+
     /// <summary>Czy pobierać w tle historię tego instrumentu do bazy.</summary>
     public bool DownloadData { get; set; }
 
@@ -103,6 +106,7 @@ public sealed class InstrumentEditorViewModel : ObservableObject
         WeakExtremeRows = i.WeakExtremeRows.ToString(CultureInfo.InvariantCulture);
         WeakProfileRows = i.WeakProfileRows.ToString(CultureInfo.InvariantCulture);
         WeakCrossRows = i.WeakCrossRows.ToString(CultureInfo.InvariantCulture);
+        RoundLevelStep = i.RoundLevelStep.ToString(CultureInfo.InvariantCulture);
         OnPropertyChanged(string.Empty); // odśwież wszystkie pola w oknie
     }
 
@@ -217,6 +221,11 @@ public sealed class InstrumentEditorViewModel : ObservableObject
             return $"{name}: progi słabych poziomów (WEAK) podaj w wierszach TPO – liczby od 1 do 50.";
         }
 
+        if (!decimal.TryParse(RoundLevelStep?.Replace(',', '.'), NumberStyles.Float, CultureInfo.InvariantCulture, out var roundStep) || roundStep <= 0)
+        {
+            return $"{name}: krok równych poziomów musi być liczbą większą od 0 (np. 100).";
+        }
+
         instrument = new Instrument
         {
             Symbol = Symbol.Trim().ToUpperInvariant(),
@@ -243,6 +252,7 @@ public sealed class InstrumentEditorViewModel : ObservableObject
             WeakExtremeRows = weakExtremeRows,
             WeakProfileRows = weakProfileRows,
             WeakCrossRows = weakCrossRows,
+            RoundLevelStep = roundStep,
         };
         return null;
     }

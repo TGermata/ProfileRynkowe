@@ -1,9 +1,11 @@
 using System.Globalization;
 using MarketProfile.App.Controls;
+using MarketProfile.App.Infrastructure;
 using MarketProfile.App.Settings;
 using MarketProfile.Core;
 using MarketProfile.Core.Calendar;
 using MarketProfile.Core.Fundamentals;
+using MarketProfile.DataFeed.Storage;
 
 namespace MarketProfile.App.ViewModels;
 
@@ -17,6 +19,8 @@ public partial class MainViewModel
     private IReadOnlyList<Bar> _fundamentalsPriceBars = [];
     private IReadOnlyList<InsiderDay> _fundamentalsInsiderDays = [];
     private IReadOnlyList<CandleEventMarker> _fundamentalsPriceEvents = [];
+    private readonly HashSet<string> _instrumentPricesChecked = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SemaphoreSlim _instrumentPricesLock = new(1, 1);
 
     /// <summary>
     /// Podzakładka „Wykresy”: siatka wykresów wyników i wskaźników (jak „Analizy”) – serie wybranej spółki albo spółek
@@ -26,15 +30,76 @@ public partial class MainViewModel
 
     private ChartGridViewModel CreateFundamentalsCharts()
     {
-        var source = new FundamentalsSeriesSource(() => _selectedFundamentalsCompany, () => FundamentalsCompanies);
+        var source = new FundamentalsSeriesSource(() => _selectedFundamentalsCompany, () => FundamentalsCompanies,
+            LoadInstrumentDailyBarsAsync);
         var grid = new ChartGridViewModel(source, VolatilityLayoutStore.FundamentalsFile, FundamentalsSeriesSource.Options,
             "Działania na seriach: + − * / i nawiasy, np. ROE/ROA, MARZA_BRUTTO-MARZA_OPER, PE*EPS_TTM.\n" +
             "Przedrostek – spółka z listy: AAPL.ROE-MSFT.ROE, AAPL.PRZYCHODY/MSFT.PRZYCHODY (bez przedrostka – wybrana spółka, lista nad wykresami).\n" +
+            "Kurs dowolnego instrumentu z IB na koniec miesiąca: SPY.KURS, SPX.KURS, ES.KURS, GLD.KURS; np. AAPL.KURS/SPY.KURS, SPY.KURS/AAPL.EPS_TTM.\n" +
             "Daty – koniec kwartału kalendarzowego (różne lata obrachunkowe spółek się łączą). Enter – dodaj do listy serii.",
             (task, context) => RunSafely(task, context), "Fundamenty – wykresy", FundamentalSeries.Qualified);
         UpdateFundamentalsChartPrefixes(grid);
         FundamentalsCompanies.CollectionChanged += (_, _) => UpdateFundamentalsChartPrefixes(grid);
         return grid;
+    }
+
+    /// <summary>
+    /// Świece dzienne instrumentu dla serii „KURS” (np. SPY.KURS): z bazy (<c>ohlc_bars</c>), a przy pierwszym użyciu
+    /// tickera w sesji (i po „Odśwież”) najpierw dociągnięte z IB. Indeksy i kontrakty terminowe – definicje wbudowane
+    /// (SPX, VIX, ES – kontrakt ciągły), pozostałe – akcja / ETF (SMART, USD). Bez IB albo przy błędzie – to, co jest w bazie.
+    /// </summary>
+    private async Task<IReadOnlyList<Bar>> LoadInstrumentDailyBarsAsync(string ticker)
+    {
+        var instrument = Instrument.AnalysisIndices.Select(i => i.Instrument).Concat(Instrument.BuiltIn)
+            .FirstOrDefault(i => string.Equals(i.Symbol, ticker, StringComparison.OrdinalIgnoreCase)) ?? StockInstrument(ticker.ToUpperInvariant());
+        var symbol = instrument.Symbol;
+
+        await _instrumentPricesLock.WaitAsync();
+        try
+        {
+            if (_settings.LiveSource != LiveSourceKind.Generator && _instrumentPricesChecked.Add(symbol))
+            {
+                await DownloadInstrumentDailyBarsAsync(instrument);
+            }
+
+            return await Task.Run(() => GetStore().ReadOhlcBars(symbol, BarInterval.Day));
+        }
+        finally
+        {
+            _instrumentPricesLock.Release();
+        }
+    }
+
+    /// <summary>Brakujące świece dzienne instrumentu z IB (jak ceny spółek – <see cref="RefreshFundamentalsPricesAsync"/>).</summary>
+    private async Task DownloadInstrumentDailyBarsAsync(Instrument instrument)
+    {
+        var range = GetStore().GetOhlcRange(instrument.Symbol, BarInterval.Day);
+        if (range?.Newest is { } newest && DateTime.UtcNow - newest.UtcDateTime < TimeSpan.FromDays(1.5))
+        {
+            return; // świeże
+        }
+
+        var connection = _settings.ToIbSettings();
+        connection = connection with { ClientId = connection.ClientId + FundamentalsClientIdOffset + 1 };
+        try
+        {
+            var saved = await Task.Run(async () =>
+            {
+                IbFeeds.Prepare(_settings);
+                await using var feed = IbFeeds.Create(connection);
+                await feed.ConnectAsync(instrument);
+                var downloader = new OhlcBarDownloader(GetStore(),
+                    (interval, duration, ct) => IbFeeds.GetOhlcBarsAsync(feed, interval, duration, false, ct));
+                var result = await downloader.UpdateIntervalAsync(instrument.Symbol, BarInterval.Day, MarketDataStore.SourceBroker,
+                    DateTimeOffset.UtcNow, CancellationToken.None);
+                return result.Error is { } e ? throw new InvalidOperationException(e) : result.Saved;
+            });
+            AppLog.Info("Fundamenty", $"Wykresy: kurs {instrument.Symbol} z IB – zapisano {saved} świec dziennych");
+        }
+        catch (Exception ex)
+        {
+            AppLog.Warning("Fundamenty", $"Wykresy: kurs {instrument.Symbol} z IB – {ex.Message}");
+        }
     }
 
     private void UpdateFundamentalsChartPrefixes(ChartGridViewModel grid) =>

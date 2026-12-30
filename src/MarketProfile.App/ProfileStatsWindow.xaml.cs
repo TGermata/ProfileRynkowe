@@ -130,7 +130,7 @@ public partial class ProfileStatsWindow : Window
 
         SymbolText.Text = $"Instrument: {_viewModel.ProfileStatsSymbol}";
         FooterText.Text = $"Profili: {rows.Count}. {InventorySummary(rows)}Zakończone sesje są zapisywane w bazie (tabela profile_stats w pliku data\\marketdata.db) – " +
-                          "algorytm może je czytać bezpośrednio z bazy albo z eksportu CSV. Bieżąca sesja na żywo jest zapisywana po każdej literze. " +
+                          "algorytm może je czytać bezpośrednio z bazy albo z eksportu CSV. Bieżąca sesja na żywo jest zapisywana po każdej zmianie liczby TPO. " +
                           "Najedź na nagłówek kolumny – krótki opis parametru; pełny opis (EN wg Daltona i PL) – „? Pomoc” albo F1. Kliknięcie wiersza – pokaż i podświetl profil na wykresie (kolor i krycie: Ustawienia → Profile → Linie i znaczniki).";
     }
 

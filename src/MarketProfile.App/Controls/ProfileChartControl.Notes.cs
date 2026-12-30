@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
 using MarketProfile.App.Settings;
-using MarketProfile.App.ViewModels;
 using MarketProfile.Core;
 
 namespace MarketProfile.App.Controls;
@@ -11,7 +10,7 @@ namespace MarketProfile.App.Controls;
 ///  - znaczniki punktów charakterystycznych: HB (halfback), S (SETTLE – Close sesji albo wpis ręczny, przerywany),
 ///    PBL / PBH (PULLBACK LOW / HIGH dnia trendowego),
 ///  - ONH / ONL / ONPOC – High, Low i POC poprzedzającej sesji nocnej: na ostatnim dniu, na wszystkich dniach albo wcale,
-///  - pod profilem jedna linia opisu: relacja wartości / dzień trendowy, otwarcie względem nocy, luka (GAP) względem High / Low dnia poprzedniego.
+///  - pod profilem tabela: wartość / dzień trendowy, otwarcie i luka (GAP) względem poprzedniego dnia, inwentarz.
 /// Open i Close mają osobne strzałki (menu „Wyświetlanie” → Profil).
 /// </summary>
 public sealed partial class ProfileChartControl
@@ -30,7 +29,12 @@ public sealed partial class ProfileChartControl
     private static readonly Brush OvernightBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xB0, 0x8C, 0xF0)));
     private static readonly Brush PullbackBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0x7A, 0x45)));
     private static readonly Brush NoteTextBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xD8, 0xDC, 0xE2)));
-    private static readonly Brush NoteBackBrush = Frozen(new SolidColorBrush(Color.FromArgb(0xB0, 0x14, 0x17, 0x1C)));
+    private static readonly Brush NoteBackBrush = Frozen(new SolidColorBrush(Color.FromArgb(0xF8, 0x1A, 0x1E, 0x25)));
+    private static readonly Brush NoteNameBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x94, 0x9D, 0xAA)));
+    private static readonly Brush NoteUpBrush = Frozen(new SolidColorBrush(Color.FromRgb(0x5F, 0xD0, 0x8A)));
+    private static readonly Brush NoteDownBrush = Frozen(new SolidColorBrush(Color.FromRgb(0xFF, 0x7D, 0x7D)));
+    private static readonly Pen NoteBorderPen = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromRgb(0x46, 0x4E, 0x5B))), 1));
+    private static readonly Pen NoteRowPen = Frozen(new Pen(Frozen(new SolidColorBrush(Color.FromRgb(0x2E, 0x34, 0x3E))), 1));
     private static readonly Pen HalfbackPen = Frozen(new Pen(HalfbackBrush, 1) { DashStyle = DashStyles.Dot });
     private static readonly Pen SettlePen = Frozen(new Pen(SettleBrush, 1.5));
     private static readonly Pen ManualSettlePen = Frozen(new Pen(SettleBrush, 1.5) { DashStyle = DashStyles.Dash });
@@ -74,7 +78,9 @@ public sealed partial class ProfileChartControl
             .Max();
 
     /// <summary>Znaczniki i opis na kolumnie profilu dziennego (tylko ostatnia część rozbitego profilu).</summary>
-    private void DrawProfileNotes(DrawingContext dc, ProfileSnapshot profile, double x, double width, DateTime? latestDayStart)
+    /// <param name="hasDeltaCaption">Pod profilem jest już podpis „Δ …” profilu różnicowego – tabela zaczyna się pod nim.</param>
+    private void DrawProfileNotes(DrawingContext dc, ProfileSnapshot profile, double x, double width, DateTime? latestDayStart,
+        bool hasDeltaCaption)
     {
         var style = NotesStyle;
         if (!SessionNames.IsDay(profile.Session.Name) || profile.PartNumber < profile.PartCount ||
@@ -135,60 +141,70 @@ public sealed partial class ProfileChartControl
 
         if (style.ShowNoteText && labels)
         {
-            DrawNoteText(dc, profile, stats, left, right);
+            DrawNoteTable(dc, profile, stats, left, right, hasDeltaCaption);
         }
     }
 
-    /// <summary>Opis pod profilem, np. „VA ↑ wyżej · Otwarcie &gt; ONH · GAP ↑ +6.25” albo „Trend ↑ B–K · …”.</summary>
-    private void DrawNoteText(DrawingContext dc, ProfileSnapshot profile, ProfileStats stats, double left, double right)
+    /// <summary>
+    /// Tabela pod profilem (<see cref="ProfileNoteTable"/>): nazwa po lewej, wartość w kolorze kierunku po prawej.
+    /// W wąskiej kolumnie nazwy są skrócone; gdy i to się nie mieści – bez tabeli (ucięte wartości wprowadzałyby w błąd).
+    /// </summary>
+    private void DrawNoteTable(DrawingContext dc, ProfileSnapshot profile, ProfileStats stats, double left, double right, bool belowCaption)
     {
-        var parts = new List<string>();
-        if (stats.IsTrendDay)
-        {
-            parts.Add($"Trend {(stats.TrendDirection > 0 ? "↑" : "↓")} {stats.TrendFrom}–{stats.TrendTo}");
-        }
-        else if (ProfileStatsRow.ValueMigrationShort(stats.ValueMigration) is { Length: > 0 } va)
-        {
-            parts.Add(va);
-        }
+        const double padX = 6;
+        const double padY = 2;
 
-        switch (stats.OpenVsOvernight)
-        {
-            case OvernightLocation.AboveOnh:
-                parts.Add("Otwarcie > ONH");
-                break;
-            case OvernightLocation.BelowOnl:
-                parts.Add("Otwarcie < ONL");
-                break;
-            case OvernightLocation.InOvernight:
-                parts.Add("Otwarcie w nocy");
-                break;
-        }
-
-        if (stats.InventorySize is { } inventory && stats.Inventory is OpeningInventory.Long or OpeningInventory.Short)
-        {
-            var size = stats.Inventory == OpeningInventory.Long ? $"↑ +{FormatPrice(inventory)}" : $"↓ −{FormatPrice(-inventory)}";
-            var state = stats.InventoryCorrected == true ? $" ✓{stats.InventoryCorrectedLetter}" : stats.IsComplete ? " ✗" : " …";
-            parts.Add($"Inwentarz {size}{state}");
-        }
-
-        if (stats.Gap is { } gap && gap != 0)
-        {
-            parts.Add(gap > 0 ? $"GAP ↑ +{FormatPrice(gap)}" : $"GAP ↓ −{FormatPrice(-gap)}");
-        }
-
-        if (parts.Count == 0)
+        var rows = ProfileNoteTable.Build(stats, FormatPrice);
+        if (rows.Count == 0)
         {
             return;
         }
 
-        var note = CreateText(string.Join(" · ", parts), 10, NoteTextBrush, UiTypeface);
-        note.MaxTextWidth = Math.Max(10, right - left - 4);
-        note.MaxLineCount = 2;
-        note.Trimming = TextTrimming.CharacterEllipsis;
-        var top = PriceToY(ToRow(profile.Low, profile.RowHeight)) + _rowPx / 2 + 6;
-        top = Math.Min(top, ActualHeight - note.Height - 4);
-        dc.DrawRectangle(NoteBackBrush, null, new Rect(left, top - 1, note.Width + 4, note.Height + 2));
-        dc.DrawText(note, new Point(left + 2, top));
+        var values = rows.Select(r => CreateText(r.Value, 11, ToneBrush(r.Tone), UiTypeface)).ToList();
+        var valueWidth = values.Max(v => v.Width);
+
+        List<FormattedText> Names(bool full) =>
+            rows.Select(r => CreateText(full ? r.Name : r.ShortName, full ? 11 : 9, NoteNameBrush, UiTypeface)).ToList();
+        double TableWidth(List<FormattedText> texts, double gap) => Math.Ceiling(texts.Max(n => n.Width) + gap + valueWidth + 2 * padX);
+
+        var names = Names(full: true);
+        var width = TableWidth(names, 14);
+        if (width > right - left)
+        {
+            names = Names(full: false);
+            width = TableWidth(names, 6);
+            if (width > right - left)
+            {
+                return;
+            }
+        }
+
+        var rowHeight = Math.Ceiling(values.Max(v => v.Height)) + 2 * padY;
+        var height = rowHeight * rows.Count;
+        var top = PriceToY(ToRow(profile.Low, profile.RowHeight)) + _rowPx / 2 + (belowCaption ? 20 : 6);
+        top = Math.Round(Math.Min(top, ActualHeight - height - 4)) + 0.5;
+        var x = Math.Round(left) + 0.5;
+
+        var table = new Rect(x, top, width, height);
+        _noteBoxes.Add(ToBox(table)); // opisy linii omijają tabelę
+        dc.DrawRoundedRectangle(NoteBackBrush, NoteBorderPen, table, 3, 3);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var rowTop = top + i * rowHeight;
+            if (i > 0)
+            {
+                dc.DrawLine(NoteRowPen, new Point(x + 1, rowTop), new Point(x + width - 1, rowTop));
+            }
+
+            dc.DrawText(names[i], new Point(x + padX, rowTop + (rowHeight - names[i].Height) / 2));
+            dc.DrawText(values[i], new Point(x + width - padX - values[i].Width, rowTop + (rowHeight - values[i].Height) / 2));
+        }
     }
+
+    private static Brush ToneBrush(NoteTone tone) => tone switch
+    {
+        NoteTone.Up => NoteUpBrush,
+        NoteTone.Down => NoteDownBrush,
+        _ => NoteTextBrush,
+    };
 }

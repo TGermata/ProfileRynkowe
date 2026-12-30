@@ -8,7 +8,7 @@ namespace MarketProfile.App.ViewModels;
 ///  - liczone na bieżąco dla wszystkich wczytanych profili (pełne sesje – rozbicie profilu nie zmienia parametrów),
 ///  - dostępne w kodzie: <see cref="ProfileStatsList"/>, <see cref="CurrentProfileStats"/>, zdarzenie <see cref="ProfileStatsUpdated"/>,
 ///  - zapisywane w bazie (tabela profile_stats – czytelna także dla innych programów): zakończone sesje zawsze,
-///    a bieżąca sesja na żywo po każdej literze (is_complete = 0).
+///    a bieżąca sesja na żywo po każdej zmianie liczby TPO (is_complete = 0).
 /// "Teraz" to czas danych (<see cref="DataNow"/>) – w symulacji parametry nie widzą przyszłości.
 /// </summary>
 public sealed partial class MainViewModel
@@ -20,6 +20,7 @@ public sealed partial class MainViewModel
     private (int Version, int Count, int TpoMinutes) _statsSettlements = (-1, -1, -1);
     private IReadOnlyList<ProfileStats> _profileStats = [];
     private readonly Dictionary<string, string> _savedStats = [];
+    private Task _statsSaveQueue = Task.CompletedTask; // zapisy jeden po drugim – starszy nie nadpisze nowszego
     private bool _statsSavedReal; // poprzednie przeliczenie było zapisywane do bazy
 
     /// <summary>Parametry wczytanych profili, od najstarszego (ostatni = bieżący profil).</summary>
@@ -172,7 +173,7 @@ public sealed partial class MainViewModel
 
     /// <summary>
     /// Zapis do bazy (w tle) parametrów, które się zmieniły: zakończone sesje – zawsze (dane z brokera albo symulacja,
-    /// która odtwarza te same prawdziwe dane); bieżąca sesja – tylko na żywo, po każdej nowej literze.
+    /// która odtwarza te same prawdziwe dane); bieżąca sesja – tylko na żywo, po każdej zmianie liczby TPO.
     /// Dane testowe z generatora nie są zapisywane.
     /// </summary>
     /// <param name="unchanged">
@@ -189,21 +190,28 @@ public sealed partial class MainViewModel
             return;
         }
 
+        // Przy przejściu z symulacji na żywo wykres przez chwilę trzyma jeszcze profile z symulacji – jej niepełny dzień
+        // nie może nadpisać prawdziwego. Trwająca sesja to tylko taka, która według zegara jeszcze się nie skończyła.
+        var exchangeNow = _builder is { } builder
+            ? TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, builder.Settings.TimeZone).DateTime
+            : DateTime.MaxValue;
+
         var toSave = new List<ProfileStats>();
+        var signatures = new List<(string Id, string Signature)>();
         foreach (var s in checkedBefore ? stats.Skip(unchanged) : stats)
         {
-            if (!s.IsComplete && (IsSimulationMode || !ReferenceEquals(s, stats[^1])))
+            if (!s.IsComplete && (IsSimulationMode || !IsRunning || !ReferenceEquals(s, stats[^1]) || exchangeNow >= s.SessionEnd))
             {
                 continue; // niezakończone – tylko bieżąca sesja na żywo
             }
 
             // Zapisujemy, gdy zmieniło się coś istotnego (zakończenie, liczba liter, poziomy, relacje).
-            var signature = $"{s.IsComplete}:{s.Periods}:{s.High}:{s.Low}:{s.Poc}:{s.ValueAreaHigh}:{s.ValueAreaLow}:{s.RowHeight}:" +
+            var signature = $"{s.IsComplete}:{s.Periods}:{s.TotalTpo}:{s.High}:{s.Low}:{s.Poc}:{s.ValueAreaHigh}:{s.ValueAreaLow}:{s.RowHeight}:" +
                             $"{s.TpoMinutes}:{s.PreviousTradingDate}:{string.Join(",", s.NakedPocs)}:{s.Close}:{s.Settle}:{s.PreviousSettle}:" +
                             $"{s.OvernightHigh}:{s.OvernightLow}:{s.OvernightPoc}";
             if (!s.IsComplete)
             {
-                signature = $"{s.Periods}:{s.RowHeight}:{s.TpoMinutes}"; // bieżąca sesja – po każdej nowej literze
+                signature = $"{s.Periods}:{s.TotalTpo}:{s.RowHeight}:{s.TpoMinutes}"; // bieżąca sesja – po każdej nowej literze i zmianie liczby TPO
             }
 
             var id = $"{_settings.InstrumentSymbol}|{s.Session}|{s.SessionStart:O}";
@@ -213,6 +221,7 @@ public sealed partial class MainViewModel
             }
 
             _savedStats[id] = signature;
+            signatures.Add((id, signature));
             toSave.Add(s);
         }
 
@@ -223,7 +232,7 @@ public sealed partial class MainViewModel
 
         var store = GetStore();
         var symbol = _settings.InstrumentSymbol;
-        _ = Task.Run(() =>
+        _statsSaveQueue = _statsSaveQueue.ContinueWith(_ =>
         {
             try
             {
@@ -231,8 +240,30 @@ public sealed partial class MainViewModel
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"Zapis parametrów profili nie powiódł się: {ex.Message}");
+                AppLog.Error("Baza", $"Zapis parametrów profili ({symbol}) nie powiódł się", ex);
+                _ = RetryStatsSaveLaterAsync(signatures);
             }
+        }, TaskScheduler.Default);
+    }
+
+    /// <summary>
+    /// Po nieudanym zapisie: po chwili (żeby nie ponawiać bez przerwy) usuwa sygnatury niezapisanych parametrów, więc
+    /// zapisze je najbliższe przeliczenie. Parametry zapisane w międzyczasie w nowszej postaci zostają bez zmian.
+    /// </summary>
+    private async Task RetryStatsSaveLaterAsync(IReadOnlyList<(string Id, string Signature)> signatures)
+    {
+        await Task.Delay(TimeSpan.FromSeconds(30)).ConfigureAwait(false);
+        _ = System.Windows.Application.Current?.Dispatcher.BeginInvoke(() =>
+        {
+            foreach (var (id, signature) in signatures)
+            {
+                if (_savedStats.TryGetValue(id, out var current) && current == signature)
+                {
+                    _savedStats.Remove(id);
+                }
+            }
+
+            _statsSavedReal = false; // najbliższe przeliczenie sprawdzi wszystkie profile, nie tylko zmienione
         });
     }
 

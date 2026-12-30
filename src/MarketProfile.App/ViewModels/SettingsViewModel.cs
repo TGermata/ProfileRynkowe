@@ -101,8 +101,9 @@ public sealed class SettingsViewModel : ObservableObject
 
         // Linia HalfBack (połowa wysokości profilu).
         LoadHalfBack(settings.HalfBack);
+        LoadRoundLevels(settings.RoundLevels);
         LoadVixRange(settings.VixRange);
-        LoadProfileLines(settings.ProfileLevelLines);
+        LoadProfileLines(settings.ProfileLevelLines, settings.NightColors);
         LoadHighlight(settings.SelectedProfileHighlight);
 
         // Zegar bieżącego okresu TPO.
@@ -112,6 +113,7 @@ public sealed class SettingsViewModel : ObservableObject
         ShowInitialBalance = settings.ShowInitialBalance;
         ShowPoc = settings.ShowPoc;
         ShowWeekday = settings.ShowWeekday;
+        ShowTpoCount = settings.ShowTpoCount;
         InitialBalancePeriods = ToText(settings.InitialBalancePeriods);
         InventorySignificantPercent = ToText(settings.InventorySignificantPercent);
         LoadArrows(settings.Arrows);
@@ -611,6 +613,8 @@ public sealed class SettingsViewModel : ObservableObject
     // --- Poziomy poprzedniego tygodnia / miesiąca na wykresie TPO ---
     public bool PeriodLevelsEnabled { get; set; }
     public string PeriodLevelsOpacity { get; set; } = string.Empty;
+    public bool PeriodLevelsLabelLeft { get; set; }
+    public bool PeriodLevelsLabelRight { get; set; }
 
     /// <summary>Cztery poziomy (M_LAST_HIGH, M_LAST_LOW, W_LAST_HIGH, W_LAST_LOW) – stała lista.</summary>
     public ObservableCollection<PeriodLevelEditorViewModel> PeriodLevelEditors { get; } = [];
@@ -619,6 +623,8 @@ public sealed class SettingsViewModel : ObservableObject
     {
         PeriodLevelsEnabled = settings.Enabled;
         PeriodLevelsOpacity = ToText(settings.Opacity);
+        PeriodLevelsLabelLeft = settings.LabelPosition == LabelPosition.Left;
+        PeriodLevelsLabelRight = settings.LabelPosition == LabelPosition.Right;
         PeriodLevelEditors.Clear();
         foreach (var level in settings.Ordered)
         {
@@ -648,7 +654,13 @@ public sealed class SettingsViewModel : ObservableObject
             levels.Add(level!);
         }
 
-        return new PeriodLevelsSettings { Enabled = PeriodLevelsEnabled, Opacity = opacity, Levels = levels };
+        return new PeriodLevelsSettings
+        {
+            Enabled = PeriodLevelsEnabled,
+            Opacity = opacity,
+            LabelPosition = PeriodLevelsLabelLeft ? LabelPosition.Left : LabelPosition.Right,
+            Levels = levels,
+        };
     }
 
     /// <summary>Dodaje nową średnią (kolejny okres i kolor z palety).</summary>
@@ -760,6 +772,9 @@ public sealed class SettingsViewModel : ObservableObject
     /// <summary>Dzień tygodnia w nagłówku profilu.</summary>
     public bool ShowWeekday { get; set; }
 
+    /// <summary>Liczba TPO w nagłówku profilu.</summary>
+    public bool ShowTpoCount { get; set; }
+
     // --- Zegar bieżącego okresu TPO ---
     public bool TimerEnabled { get; set; }
     public TimerPosition TimerPosition { get; set; }
@@ -799,6 +814,41 @@ public sealed class SettingsViewModel : ObservableObject
     public string HalfBackThickness { get; set; } = string.Empty;
     public string HalfBackOpacity { get; set; } = string.Empty;
 
+    // --- Równe poziomy (wielokrotności kroku instrumentu) ---
+    public bool RoundLevelsEnabled { get; set; }
+    public LineStyle RoundMinorLineStyle { get; set; }
+    public string RoundMinorColor { get; set; } = string.Empty;
+    public string RoundMinorThickness { get; set; } = string.Empty;
+    public string RoundMinorOpacity { get; set; } = string.Empty;
+    public LineStyle RoundMajorLineStyle { get; set; }
+    public string RoundMajorColor { get; set; } = string.Empty;
+    public string RoundMajorThickness { get; set; } = string.Empty;
+    public string RoundMajorOpacity { get; set; } = string.Empty;
+    public bool RoundShowPrice { get; set; }
+    public LabelPosition RoundPricePosition { get; set; }
+
+    /// <summary>Strona wykresu, po której stoi cena równego poziomu.</summary>
+    public IReadOnlyList<KeyValuePair<LabelPosition, string>> PricePositions { get; } =
+    [
+        new(LabelPosition.Left, "Z lewej"),
+        new(LabelPosition.Right, "Z prawej"),
+    ];
+
+    private void LoadRoundLevels(RoundLevelsStyle style)
+    {
+        RoundLevelsEnabled = style.Enabled;
+        RoundMinorLineStyle = style.Minor.Style;
+        RoundMinorColor = style.Minor.Color;
+        RoundMinorThickness = ToText(style.Minor.Thickness);
+        RoundMinorOpacity = ToText(style.Minor.Opacity);
+        RoundMajorLineStyle = style.Major.Style;
+        RoundMajorColor = style.Major.Color;
+        RoundMajorThickness = ToText(style.Major.Thickness);
+        RoundMajorOpacity = ToText(style.Major.Opacity);
+        RoundShowPrice = style.ShowPrice;
+        RoundPricePosition = style.PricePosition;
+    }
+
     /// <summary>Style linii do wyboru.</summary>
     /// <summary>Linia albo pasek – rodzaj średniej na wykresie TPO.</summary>
     public IReadOnlyList<KeyValuePair<TpoAverageShape, string>> TpoShapes { get; } =
@@ -816,16 +866,25 @@ public sealed class SettingsViewModel : ObservableObject
 
     // --- Linie cen profilu (HIGH / LOW / POC) z menu podręcznego profilu ---
     public string ProfileLinesColor { get; set; } = string.Empty;
+    public string ProfileLinesNightColor { get; set; } = string.Empty;
+
+    /// <summary>Kolor liter nocnych pokazany w polu, gdy własny kolor nie jest ustawiony (niezmieniony = nadal nieustawiony).</summary>
+    private string? _profileLinesNightAuto;
+
     public string ProfileLinesThickness { get; set; } = string.Empty;
     public string ProfileLinesOpacity { get; set; } = string.Empty;
     public string ProfileLinesStoredOpacity { get; set; } = string.Empty;
+    public string ProfileLinesCrossMargin { get; set; } = string.Empty;
 
-    private void LoadProfileLines(ProfileLevelLinesStyle lines)
+    private void LoadProfileLines(ProfileLevelLinesStyle lines, SessionColorScheme night)
     {
+        _profileLinesNightAuto = lines.NightColor is null ? night.LetterColor : null;
+        ProfileLinesNightColor = lines.NightColor ?? night.LetterColor;
         ProfileLinesColor = lines.Color;
         ProfileLinesThickness = ToText(lines.Thickness);
         ProfileLinesOpacity = ToText(lines.Opacity);
         ProfileLinesStoredOpacity = ToText(lines.StoredOpacity);
+        ProfileLinesCrossMargin = ToText(lines.CrossMarginRows);
     }
 
     // --- Podświetlenie profilu wybranego w tabeli parametrów ---
@@ -1933,7 +1992,24 @@ public sealed class SettingsViewModel : ObservableObject
             return Fail("HalfBack: grubość podaj w pikselach od 1 do 10.");
         }
 
-        if (!ColorUtil.TryParse(ProfileLinesColor, out _))
+        if (!ColorUtil.TryParse(RoundMinorColor, out _) || !ColorUtil.TryParse(RoundMajorColor, out _))
+        {
+            return Fail("Równe poziomy: kolor podaj w formacie #RRGGBB.");
+        }
+
+        if (!TryParseInt(RoundMinorThickness, 1, 10, out var roundMinorThickness) ||
+            !TryParseInt(RoundMajorThickness, 1, 10, out var roundMajorThickness))
+        {
+            return Fail("Równe poziomy: grubość podaj w pikselach od 1 do 10.");
+        }
+
+        if (!TryParseInt(RoundMinorOpacity, 5, 100, out var roundMinorOpacity) ||
+            !TryParseInt(RoundMajorOpacity, 5, 100, out var roundMajorOpacity))
+        {
+            return Fail("Równe poziomy: krycie podaj w procentach od 5 do 100.");
+        }
+
+        if (!ColorUtil.TryParse(ProfileLinesColor, out _) || !ColorUtil.TryParse(ProfileLinesNightColor, out _))
         {
             return Fail("Linie cen profilu: kolor podaj w formacie #RRGGBB.");
         }
@@ -1947,6 +2023,11 @@ public sealed class SettingsViewModel : ObservableObject
             !TryParseInt(ProfileLinesStoredOpacity, 5, 100, out var profileLinesStoredOpacity))
         {
             return Fail("Linie cen profilu: krycie podaj w procentach od 5 do 100.");
+        }
+
+        if (!TryParseInt(ProfileLinesCrossMargin, 0, 50, out var profileLinesCrossMargin))
+        {
+            return Fail("Linie cen profilu: margines przecięcia podaj w wierszach TPO od 0 do 50.");
         }
 
         if (!ColorUtil.TryParse(HighlightColor, out _))
@@ -2212,6 +2293,26 @@ public sealed class SettingsViewModel : ObservableObject
                 Thickness = halfBackThickness,
                 Opacity = halfBackOpacity,
             },
+            RoundLevels = new RoundLevelsStyle
+            {
+                Enabled = RoundLevelsEnabled,
+                Minor = new RoundLevelLineStyle
+                {
+                    Style = RoundMinorLineStyle,
+                    Color = RoundMinorColor.Trim().ToUpperInvariant(),
+                    Thickness = roundMinorThickness,
+                    Opacity = roundMinorOpacity,
+                },
+                Major = new RoundLevelLineStyle
+                {
+                    Style = RoundMajorLineStyle,
+                    Color = RoundMajorColor.Trim().ToUpperInvariant(),
+                    Thickness = roundMajorThickness,
+                    Opacity = roundMajorOpacity,
+                },
+                ShowPrice = RoundShowPrice,
+                PricePosition = RoundPricePosition,
+            },
             VixRange = _original.VixRange with   // położenie paska (przeciąganie) zostaje
             {
                 Enabled = VixRangeEnabled,
@@ -2222,13 +2323,18 @@ public sealed class SettingsViewModel : ObservableObject
             ProfileLevelLines = new ProfileLevelLinesStyle
             {
                 Color = ProfileLinesColor.Trim().ToUpperInvariant(),
+                NightColor = string.Equals(ProfileLinesNightColor.Trim(), _profileLinesNightAuto, StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : ProfileLinesNightColor.Trim().ToUpperInvariant(),
                 Thickness = profileLinesThickness,
                 Opacity = profileLinesOpacity,
                 StoredOpacity = profileLinesStoredOpacity,
+                CrossMarginRows = profileLinesCrossMargin,
             },
             ShowInitialBalance = ShowInitialBalance,
             ShowPoc = ShowPoc,
             ShowWeekday = ShowWeekday,
+            ShowTpoCount = ShowTpoCount,
             InitialBalancePeriods = ibPeriods,
             InventorySignificantPercent = inventoryPercent,
             Arrows = new ProfileArrowsStyle
@@ -2285,8 +2391,9 @@ public sealed class SettingsViewModel : ObservableObject
         MidlineThickness = ToText(midline.Thickness);
         MidlineOpacity = ToText(midline.Opacity);
         LoadHalfBack(new HalfBackStyle());
+        LoadRoundLevels(new RoundLevelsStyle());
         LoadVixRange(new VixRangeStyle());
-        LoadProfileLines(new ProfileLevelLinesStyle());
+        LoadProfileLines(new ProfileLevelLinesStyle(), SessionColorScheme.DefaultNight);
         LoadHighlight(new ProfileHighlightStyle());
         LoadTimer(new PeriodTimerStyle());
         LoadArrows(new ProfileArrowsStyle());

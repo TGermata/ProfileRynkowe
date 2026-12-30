@@ -51,7 +51,9 @@ public static class HelpTopics
             "TPO to jedna litera w profilu: oznacza, że w danym okresie (zwykle 30 minut) handlowano po tej cenie. Każdy okres ma " +
             "swoją literę (A, B, C…). Litery ułożone przy cenach tworzą rozkład, który pokazuje, ile czasu rynek spędził przy każdej " +
             "cenie – czas jest miarą akceptacji ceny.",
-            "Długość okresu TPO i wysokość wiersza ustawiasz w Ustawieniach → Profile. Kolumna „TPO” w tabeli to łączna liczba liter profilu.",
+            "Długość okresu TPO i wysokość wiersza ustawiasz w Ustawieniach → Profile. Kolumna „TPO” w tabeli to łączna liczba liter profilu. " +
+            "Tę samą liczbę pokazuje nagłówek profilu na wykresie (np. „TPO 43”); w bazie jest w kolumnie total_TPO, na żywo " +
+            "aktualizowanej po każdej zmianie.",
             "periods, last_letter, TPO_minutes, total_TPO"),
 
         new(GroupBasics, "POC", "Point of Control", "POC – punkt kontroli",
@@ -121,6 +123,14 @@ public static class HelpTopics
             "początku, a otwarcie poza zakresem nocy pokazuje silną inicjatywę.",
             "Z ostatniej sesji nocnej bezpośrednio przed dniem. Na wykresie linie ONH / ONL / ONPOC (menu Wyświetlanie → Poziomy nocy).",
             "ONH, ONL, ONPOC"),
+
+        new(GroupBasics, "", "Round numbers", "Równe poziomy (okrągłe ceny)",
+            "Round prices such as 7,700 or 8,000. Not a Dalton term, but a common reference: orders tend to gather around them.",
+            "Okrągłe ceny, np. 7700 albo 8000. Nie jest to termin Daltona, ale popularny punkt odniesienia: wokół takich cen " +
+            "zwykle gromadzą się zlecenia.",
+            "Linie na wielokrotnościach kroku instrumentu (domyślnie 100), co dziesiąta wyróżniona (menu Wyświetlanie → Poziomy → " +
+            "„Pokaż równe poziomy”). Wygląd: Ustawienia → Profile → Linie i znaczniki; krok: Ustawienia → Instrumenty.",
+            ""),
 
         new(GroupBasics, "", "Open / High / Low / Close / Range", "Open / High / Low / Close / Zakres",
             "The session's first, highest, lowest and last price, and its range (High − Low). In Dalton's approach the open and close " +
@@ -206,7 +216,7 @@ public static class HelpTopics
             "Gdzie dziś otworzył się rynek względem obszaru wartości i zakresu poprzedniego dnia. Otwarcie w VA zapowiada równowagę " +
             "i akceptację wczorajszych cen; poza VA, ale w zakresie – umiarkowaną nierównowagę; poza zakresem – silną nierównowagę, " +
             "a jeśli cena zostanie tam zaakceptowana, możliwy dzień trendowy.",
-            "Wartości: nad High / nad VA / w VA / pod VA / pod Low (poprzedniego dnia). Liczone dla sesji dziennych; karta „Otwarcie” pokazuje to także dla sesji nocnej (względem dnia przed nią). " +
+            "Wartości: nad High / nad VA / w VA / pod VA / pod Low (poprzedniego dnia). Tabela pod profilem, wiersz „Otwarcie”: nad High / nad VAH / w VA / pod VAL / pod Low; poza zakresem także wiersz „GAP” z wielkością luki. Liczone dla sesji dziennych; karta „Otwarcie” pokazuje to także dla sesji nocnej (względem dnia przed nią). " +
             "Karta „Otwarcie” (menu Wyświetlanie) pojawia się przy każdym nowym profilu – w symulacji po skoku ⏭ / ⏮ (skok ląduje na pierwszej transakcji) i na żywo – z otwarciem, GAP, inwentarzem, nocą, HB i typem otwarcia.",
             "open_vs_prev_VA"),
 
@@ -215,7 +225,7 @@ public static class HelpTopics
             "initiative; an open inside it usually leads to early rotation within the overnight range.",
             "Gdzie otworzyła się sesja dzienna względem ONH i ONL. Otwarcie poza zakresem nocy pokazuje silną inicjatywę, " +
             "otwarcie w środku zwykle prowadzi do rotacji w zakresie nocy na początku dnia.",
-            "Wartości: nad ONH / w nocy (ONL–ONH) / pod ONL. Opis pod profilem: „Otwarcie > ONH”, „Otwarcie w nocy”, „Otwarcie < ONL”.",
+            "Wartości: nad ONH / w nocy (ONL–ONH) / pod ONL.",
             "open_vs_overnight"),
 
         new(GroupOpen, "GAP", "Gap (open outside prior range)", "GAP – luka otwarcia",
@@ -223,7 +233,7 @@ public static class HelpTopics
             "(price does not return into yesterday's range), the move has conviction.",
             "Otwarcie poza zakresem poprzedniego dnia. Dalton traktuje to jako znak silnej nierównowagi: jeśli luka nie zostanie szybko " +
             "zamknięta (cena nie wróci do wczorajszego zakresu), ruch ma przekonanie.",
-            "Open − High poprzedniego dnia (otwarcie nad High, dodatnia) albo Open − Low (pod Low, ujemna); brak luki – „–”.",
+            "Open − High poprzedniego dnia (otwarcie nad High, dodatnia) albo Open − Low (pod Low, ujemna); brak luki – „–”. Liczone od High/Low poprzedniej sesji dziennej (kasowej), nie od nocy.",
             "GAP"),
 
         new(GroupOpen, "", "Overnight inventory", "Inwentarz na otwarciu",
@@ -254,7 +264,7 @@ public static class HelpTopics
             "umiarkowanie wzrostowo; niżej i zachodzi niżej – odpowiedniki spadkowe; węższa (wewnątrz) – równowaga i zawężanie, możliwe " +
             "wybicie; szersza (obejmuje wczorajszą) – duży handel w obie strony, często punkt zwrotny.",
             "Wartości: wyżej / zachodzi wyżej / zachodzi niżej / niżej / węższa (wewnątrz) / szersza (obejmuje). W dniu trendowym VA jest " +
-            "pomijana. Opis pod profilem: „VA ↑ wyżej”, „VA ↗ pokr. wyżej” itd.",
+            "pomijana. Tabela pod profilem, wiersz „Wartość”: „↑ wyżej”, „↗ pokr. wyżej” itd.",
             "value_migration"),
 
         new(GroupRelations, "", "Value area overlap", "Nakładanie VA",
@@ -285,7 +295,7 @@ public static class HelpTopics
             "wartość ma mniejsze znaczenie – porusza się cena, nie wartość.",
             "Aplikacja szuka najdłuższej serii liter, w której każda otwiera się wyżej (↑) / niżej (↓) niż poprzednia (porównuje ceny " +
             "otwarcia liter, nie dołki). Dzień trendowy: seria obejmuje ≥ 60% okresów sesji i co najmniej 4 okresy. Kolumna " +
-            "„Trend (interwałowanie)”, np. „↑ trend B–K (10)”; opis pod profilem „Trend ↑ B–K”.",
+            "„Trend (interwałowanie)”, np. „↑ trend B–K (10)”; w tabeli pod profilem wiersz „Trend”: „↑ B–K”.",
             "trend_direction, is_trend_day, trend_from, trend_to, trend_periods"),
 
         new(GroupTrend, "PBL / PBH", "Pullback low / high", "PBL / PBH – pullback dnia trendowego",

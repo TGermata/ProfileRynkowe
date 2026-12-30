@@ -27,6 +27,7 @@ public partial class MainWindow : Window
         Chart.EditLineRequested += line => EditLine(line, isNew: false);
         Chart.DeleteLineRequested += _viewModel.DeleteLine;
         Chart.DeleteAllLinesRequested += ConfirmDeleteAllLines;
+        Chart.DeleteCrossedLinesRequested += ConfirmDeleteCrossedLines;
         Chart.LineMoved += _viewModel.MoveLine;
         Chart.VixRangeMoved += _viewModel.MoveVixRange;
         Chart.LineCopied += _viewModel.AddLine;
@@ -132,6 +133,40 @@ public partial class MainWindow : Window
         if (answer == MessageBoxResult.Yes)
         {
             _viewModel.DeleteAllLines();
+        }
+    }
+
+    /// <summary>Menu wykresu „Usuń poziomy cenowe przecięte przez nowszy profil” – lista linii i pytanie, czy na pewno.</summary>
+    private void ConfirmDeleteCrossedLines()
+    {
+        const string title = "Usuwanie przeciętych poziomów";
+        const int maxListed = 10;
+
+        var result = _viewModel.FindCrossedLines();
+        var crossed = result.Crossed;
+        var rows = _viewModel.Settings.ProfileLevelLines.CrossMarginRows;
+        var info = $"Margines przecięcia: {(rows == 0 ? "1 tick" : $"{rows} × wiersz TPO")} (Ustawienia → Profile → Linie i znaczniki).\n" +
+                   $"Pominięte: linie bez daty profilu w opisie: {result.Undated}, poziomy alarmowe: {result.Alerts}.";
+        if (crossed.Count == 0)
+        {
+            MessageBox.Show(this, $"Żaden poziom cenowy {_viewModel.Settings.InstrumentSymbol} nie jest przecięty przez nowszy profil sesji kasowej.\n\n{info}",
+                title, MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var list = string.Join("\n", crossed.Take(maxListed).Select(l => $"• {l.Label} – {l.Price}{(l.IsLocked ? " 🔒" : string.Empty)}"));
+        if (crossed.Count > maxListed)
+        {
+            list += $"\n… i {crossed.Count - maxListed} innych";
+        }
+
+        var answer = MessageBox.Show(this,
+            $"Usunąć poziomy cenowe {_viewModel.Settings.InstrumentSymbol} przecięte przez nowszy profil sesji kasowej ({crossed.Count})?\n\n" +
+            $"{list}\n\n{info}\n\nUsunięcie można cofnąć klawiszami Ctrl+Z.",
+            title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+        if (answer == MessageBoxResult.Yes)
+        {
+            _viewModel.DeleteLines(crossed.Select(l => l.Id).ToHashSet());
         }
     }
 

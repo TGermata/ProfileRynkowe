@@ -127,6 +127,9 @@ public sealed class WeakLevelsTests
         Assert.DoesNotContain(detected, l => l.TradingDate == D2);
         Assert.False(WeakLevelDetector.IsCrossedLater(weakHigh, profiles, Rules.CrossRows));
 
+        var nightBreakout = Profile(Night, D2, (90, 120)); // cena nocna nie unieważnia
+        Assert.False(WeakLevelDetector.IsCrossedLater(weakHigh, [day1, nightBreakout, day2], Rules.CrossRows));
+
         var breakout = Profile(Day, D2, (100, 107.25m));
         Assert.True(WeakLevelDetector.IsCrossedLater(weakHigh, [day1, breakout], Rules.CrossRows));
     }
@@ -174,5 +177,22 @@ public sealed class WeakLevelsTests
                 try { File.Delete(file); } catch (IOException) { }
             }
         }
+    }
+
+    [Fact]
+    public void MoveLabelLeft_ChangesOnlyTheSideOfWeakLines()
+    {
+        foreach (var name in new[] { "WEAK_HIGH", "WEAK_LOW", "WEAK_PROFILE" })
+        {
+            var line = new PriceLine { Price = 7750m, Label = name + "_04.11.2026", Color = "#FF0000", IsLocked = true };
+            Assert.Equal(line with { LabelPosition = LabelPosition.Left }, WeakLevel.MoveLabelLeft(line));
+        }
+
+        PriceLine[] unchanged =
+        [
+            new() { Label = "HIGH_04.11.2026" }, new() { Label = "POC_04.11.2026" }, new() { Label = "" }, new() { Label = "WEAK_moja" },
+            new() { Label = "WEAK_LOW_04.11.2026", Alert = new PriceAlert() }, new() { Label = "WEAK_LOW_04.11.2026", LabelPosition = LabelPosition.Left },
+        ];
+        Assert.All(unchanged, l => Assert.Same(l, WeakLevel.MoveLabelLeft(l)));
     }
 }

@@ -42,7 +42,7 @@ public sealed partial class ProfileChartControl
 
     private void OnCrosshairEnabledChanged()
     {
-        Cursor = CrosshairEnabled ? Cursors.Cross : null;
+        Cursor = CrosshairEnabled || RulerEnabled ? Cursors.Cross : null;
         UpdateCrosshair();
     }
 
@@ -56,14 +56,15 @@ public sealed partial class ProfileChartControl
     /// <summary>Przerysowuje warstwę kursora (po ruchu myszy i po każdym przerysowaniu wykresu).</summary>
     private void UpdateCrosshair()
     {
-        if (!_crosshairUsed && !CrosshairEnabled)
+        if (!_crosshairUsed && !CrosshairEnabled && !HasRulers)
         {
-            return; // kursora nigdy nie włączono – warstwa pusta
+            return; // kursora ani linijki nigdy nie użyto – warstwa pusta
         }
 
         _crosshairUsed = true;
         using var dc = _crosshairLayer.RenderOpen();
         var chartRight = ActualWidth - AxisWidth;
+        DrawRulers(dc, chartRight); // linijki – na tej samej warstwie, pod liniami kursora
         if (!CrosshairEnabled || !_hasData || _cursorPosition is not { } p ||
             p.X < 0 || p.X > chartRight || p.Y < HeaderHeight || p.Y > ActualHeight)
         {

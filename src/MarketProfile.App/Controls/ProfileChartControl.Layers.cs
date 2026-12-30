@@ -49,8 +49,8 @@ public sealed partial class ProfileChartControl
     /// <summary>Odświeża wszystkie warstwy nad profilami (po przerysowaniu głównej warstwy).</summary>
     private void UpdateOverlayLayers()
     {
+        UpdateHud(); // przed liniami – opisy linii omijają zegar i wskaźnik tempa
         UpdateLinesLayer();
-        UpdateHud();
         UpdateCrosshair(); // etykiety kursora (cena, słupek) na nowo
     }
 
@@ -65,8 +65,9 @@ public sealed partial class ProfileChartControl
 
         var chartRight = ActualWidth - AxisWidth;
         dc.PushClip(new RectangleGeometry(new Rect(0, 0, chartRight, ActualHeight)));
-        DrawAverageLines(dc, chartRight);
+        var averageLabels = DrawAverageLines(dc, chartRight);
         DrawPriceLines(dc, chartRight);
+        DrawAverageLabels(dc, averageLabels, chartRight);
         DrawVixRange(dc, chartRight);
         dc.Pop();
 
@@ -83,6 +84,7 @@ public sealed partial class ProfileChartControl
         }
 
         var chartRight = ActualWidth - AxisWidth;
-        DrawTempoGauge(dc, chartRight, DrawPeriodTimer(dc, chartRight));
+        _timerRect = DrawPeriodTimer(dc, chartRight);
+        DrawTempoGauge(dc, chartRight, _timerRect);
     }
 }

@@ -6,11 +6,12 @@ using MarketProfile.Core;
 namespace MarketProfile.App.Controls;
 
 /// <summary>Poziom średniej do narysowania na wykresie TPO: cena, opis i zamrożone pióro / pędzel.</summary>
+/// <param name="LabelPosition">Strona wykresu, po której stoi opis.</param>
 /// <param name="BandHeight">Szerokość paska w px (0 = linia).</param>
 /// <param name="BandBrush">Wypełnienie paska (z kryciem paska); null = linia.</param>
 /// <param name="Blink">Cena jest blisko średniej – linia / pasek miga.</param>
 public sealed record TpoAverageLine(int Period, decimal Price, string Label, Pen Pen, Brush Brush, Brush AxisBrush,
-    double BandHeight = 0, Brush? BandBrush = null, bool Blink = false);
+    LabelPosition LabelPosition, double BandHeight = 0, Brush? BandBrush = null, bool Blink = false);
 
 /// <summary>
 /// Średnie kroczące z wykresu dziennego (wartości „na dziś”) rysowane jako linie poziome na wykresie TPO
@@ -18,12 +19,11 @@ public sealed record TpoAverageLine(int Period, decimal Price, string Label, Pen
 /// </summary>
 public sealed record TpoAverageOverlay(
     IReadOnlyList<TpoAverageLine> Lines,
-    LabelPosition LabelPosition,
     bool ShowAxisLabel,
     double FontSize,
     int BlinkIntervalMs = 500)
 {
-    public static TpoAverageOverlay Empty { get; } = new([], LabelPosition.Left, false, 11);
+    public static TpoAverageOverlay Empty { get; } = new([], false, 11);
 
     /// <summary>Czy którakolwiek linia miga.</summary>
     public bool AnyBlink => Lines.Any(l => l.Blink);
@@ -46,7 +46,7 @@ public sealed record TpoAverageOverlay(
                 {
                     lines.Add(factory.Create(average.Period, value, average.EffectiveTpoLabel, average.EffectiveTpoColor, style.Opacity,
                         Math.Clamp(average.TpoThickness, 1, 10), average.TpoLineStyle, average.TpoShape,
-                        average.TpoBandHeight, average.TpoBandOpacity, average.TpoBlink));
+                        average.TpoBandHeight, average.TpoBandOpacity, average.TpoBlink, style.LabelPosition));
                 }
             }
         }
@@ -59,14 +59,14 @@ public sealed record TpoAverageOverlay(
                 {
                     lines.Add(factory.Create(0, value, level.EffectiveLabel, level.Color, periodLevels.Opacity,
                         Math.Clamp(level.Thickness, 0.5, 10), level.LineStyle, level.Shape,
-                        level.BandHeight, level.BandOpacity, level.Blink));
+                        level.BandHeight, level.BandOpacity, level.Blink, periodLevels.LabelPosition));
                 }
             }
         }
 
         return lines.Count == 0
             ? Empty
-            : new TpoAverageOverlay(lines, style.LabelPosition, style.ShowAxisLabel, Math.Clamp(style.FontSize, 7, 24),
+            : new TpoAverageOverlay(lines, style.ShowAxisLabel, Math.Clamp(style.FontSize, 7, 24),
                 Math.Clamp(style.BlinkIntervalMs, 150, 2000));
     }
 
@@ -77,7 +77,8 @@ public sealed record TpoAverageOverlay(
 
         /// <param name="opacity">Krycie linii i opisu (%).</param>
         public TpoAverageLine Create(int period, decimal value, string label, string color, int opacity, double thickness,
-            LineStyle lineStyle, TpoAverageShape shape, int bandHeight, int bandOpacity, bool blink)
+            LineStyle lineStyle, TpoAverageShape shape, int bandHeight, int bandOpacity, bool blink,
+            LabelPosition labelPosition)
         {
             var brush = Frozen(ColorUtil.ToBrush(color, Math.Clamp(opacity, 10, 100), "#F0C030"));
             var pen = Frozen(new Pen(brush, thickness) { DashStyle = ChartStyle.ToDashStyle(lineStyle) });
@@ -89,6 +90,7 @@ public sealed record TpoAverageOverlay(
             var band = shape == TpoAverageShape.Band;
             return new TpoAverageLine(period, value, label, pen, brush,
                 Frozen(ColorUtil.ToBrush(color, 100, "#F0C030")),
+                labelPosition,
                 band ? Math.Clamp(bandHeight, 2, 60) : 0,
                 band ? Frozen(ColorUtil.ToBrush(color, Math.Clamp(bandOpacity, 5, 100), "#F0C030")) : null,
                 // Cena zbliżyła się do poziomu – linia miga (jeśli włączone w ustawieniach).
@@ -98,10 +100,11 @@ public sealed record TpoAverageOverlay(
 
     /// <summary>Czy dwie nakładki rysują to samo (żeby nie odświeżać wykresu bez potrzeby).</summary>
     public bool SameAs(TpoAverageOverlay other) =>
-        LabelPosition == other.LabelPosition && ShowAxisLabel == other.ShowAxisLabel && FontSize == other.FontSize &&
+        ShowAxisLabel == other.ShowAxisLabel && FontSize == other.FontSize &&
         BlinkIntervalMs == other.BlinkIntervalMs &&
         Lines.Count == other.Lines.Count &&
         Lines.Zip(other.Lines).All(p => p.First.Price == p.Second.Price && p.First.Label == p.Second.Label &&
+                                         p.First.LabelPosition == p.Second.LabelPosition &&
                                          p.First.Pen.Thickness == p.Second.Pen.Thickness &&
                                          p.First.BandHeight == p.Second.BandHeight && p.First.Blink == p.Second.Blink &&
                                          p.First.BandBrush?.ToString() == p.Second.BandBrush?.ToString() &&

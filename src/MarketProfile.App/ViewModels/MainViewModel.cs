@@ -70,6 +70,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         _settings = SettingsStore.Load();
         StartLog(_settings.EffectiveLogDirectory);
         _appearance = ChartStyle.Create(_settings);
+        MoveLevelLabelsLeft();
         _drawings = DrawingsStore.Load(simulation: false);
         LoadDrawingsForInstrument();
 
@@ -515,9 +516,27 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         {
             if (value != _settings.ShowCrosshair)
             {
-                _settings = _settings with { ShowCrosshair = value }; // tylko zapis – bez przeliczania profili
+                // Kursor i linijka wykluczają się (oba zmieniają działanie myszy na wykresie).
+                _settings = _settings with { ShowCrosshair = value, ShowRuler = value ? false : _settings.ShowRuler };
+                SettingsStore.Save(_settings); // tylko zapis – bez przeliczania profili
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(ShowRuler));
+            }
+        }
+    }
+
+    /// <summary>Linijka na wykresie TPO (panel narzędzi, klawisz R) – zapamiętywana; wyłącza kursor z liniami.</summary>
+    public bool ShowRuler
+    {
+        get => _settings.ShowRuler;
+        set
+        {
+            if (value != _settings.ShowRuler)
+            {
+                _settings = _settings with { ShowRuler = value, ShowCrosshair = value ? false : _settings.ShowCrosshair };
                 SettingsStore.Save(_settings);
                 OnPropertyChanged();
+                OnPropertyChanged(nameof(ShowCrosshair));
             }
         }
     }
@@ -1670,8 +1689,9 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
     }
 
     /// <summary>
-    /// Dodaje linie cen profilu (HIGH / LOW / POC) z menu podręcznego profilu – styl z ustawień, opis po prawej
-    /// „HIGH_dd.MM.yyyy”. Linia o tej samej cenie i opisie już istnieje → pomijana (ponowne kliknięcie nie dubluje).
+    /// Dodaje linie cen profilu (HIGH / LOW / POC) z menu podręcznego profilu – styl z ustawień, opis
+    /// „HIGH_dd.MM.yyyy” po prawej (WEAK_… po lewej). Profil ma jedną linię danego poziomu (<see cref="ProfileLineMerge"/>): na tej samej cenie zostaje
+    /// dotychczasowa, na innej – zastępuje ją nowa. Linie profilu nocnego mają osobny kolor.
     /// Szablonu zwykłych linii (<see cref="_lineTemplate"/>) nie zmienia.
     /// </summary>
     public void AddProfileLines(ProfileSnapshot profile, ProfileLineLevels levels)
@@ -1687,24 +1707,44 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         };
 
         var added = levels.Prices(profile)
+            .Select(l => (l.Price, Label: WeakLabel(l.Name, l.Price) ?? WeakLevel.LabelFor(l.Name, profile.TradingDate)))
             .Select(l => new PriceLine
             {
                 Price = l.Price,
-                Color = style.Color,
+                Color = _settings.ProfileLineColor(profile.Session.Name),
                 Thickness = style.Thickness,
                 Style = LineStyle.Solid,
-                Label = WeakLabel(l.Name, l.Price) ?? WeakLevel.LabelFor(l.Name, profile.TradingDate),
-                LabelPosition = LabelPosition.Right,
+                Label = l.Label,
+                LabelPosition = WeakLevel.LabelSide(l.Label),
+                SourceStart = profile.PartStart,
             })
-            .Where(n => !Lines.Any(e => e.Price == n.Price && e.Label == n.Label))
             .ToList();
 
-        if (added.Count == 0)
+        var lines = ProfileLineMerge.Add(Lines, added, profile, _snapshots);
+        if (!ReferenceEquals(lines, Lines))
+        {
+            ChangeLines(lines);
+        }
+    }
+
+    /// <summary>
+    /// Jednorazowo (po aktualizacji) przestawia na lewo opisy poziomów W/M i zapisanych linii WEAK_…. Najpierw rysunki, potem
+    /// znacznik w ustawieniach – przerwanie w połowie powtórzy zmianę przy następnym uruchomieniu.
+    /// </summary>
+    private void MoveLevelLabelsLeft()
+    {
+        if (_settings.LevelLabelsLeftApplied)
         {
             return;
         }
 
-        ChangeLines([.. Lines, .. added]);
+        var linesMoved = DrawingsStore.MoveWeakLabelsLeft();
+        _settings = _settings with
+        {
+            PeriodLevels = _settings.PeriodLevels with { LabelPosition = LabelPosition.Left },
+            LevelLabelsLeftApplied = linesMoved,
+        };
+        SettingsStore.Save(_settings);
     }
 
     // --- Cofanie (Ctrl+Z) operacji na liniach ---
@@ -1786,6 +1826,20 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         if (Lines.Count > 0)
         {
             ChangeLines([]);
+        }
+    }
+
+    /// <summary>Linie poziomów przecięte przez profil sesji kasowej nowszy od źródłowego – margines z ustawień, wczytane profile.</summary>
+    public CrossedLinesResult FindCrossedLines() =>
+        CrossedLines.Find(Lines, SessionSnapshots(), _snapshots, _settings.ProfileLevelLines.CrossMarginRows);
+
+    /// <summary>Usuwa wskazane linie jedną operacją (można cofnąć: Ctrl+Z).</summary>
+    public void DeleteLines(IReadOnlySet<Guid> ids)
+    {
+        var keep = Lines.Where(l => !ids.Contains(l.Id)).ToList();
+        if (keep.Count != Lines.Count)
+        {
+            ChangeLines(keep);
         }
     }
 

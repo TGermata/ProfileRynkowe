@@ -178,7 +178,7 @@
             <DockPanel>
                 <TextBlock Text="🔍 Szukaj spółki" Foreground="#808894" VerticalAlignment="Center" Margin="0,0,6,0" />
                 <TextBox x:Name="SearchBox" Text="{Binding FundamentalsSearchText, UpdateSourceTrigger=PropertyChanged}" Width="240" Height="24"
-                         VerticalContentAlignment="Center" GotKeyboardFocus="OnSearchBoxFocused" PreviewKeyDown="OnSearchBoxKeyDown"
+                         VerticalContentAlignment="Center" PreviewMouseLeftButtonDown="OnSearchBoxClicked" PreviewKeyDown="OnSearchBoxKeyDown"
                          ToolTip="Nazwa albo ticker spółki z USA, np. apple, micro, BRK.&#x0a;Lista spółek z SEC (z sektorem i giełdą) – pod paskiem.&#x0a;Enter – dodaj wybraną (albo pierwszą) spółkę; ↓ – przejdź do wyników; Esc – zamknij listę.&#x0a;Ticker spoza listy SEC (jak w IB, np. BRK B) – wpisz i Enter.">
                 </TextBox>
                 <Button Content="Dodaj" Padding="10,1" Margin="4,0,0,0" Command="{Binding SearchEnterCommand}"

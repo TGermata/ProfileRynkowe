@@ -327,6 +327,9 @@ public sealed partial class ProfileChartControl : FrameworkElement
     /// <summary>Użytkownik chce usunąć wszystkie linie i poziomy alarmowe (okno potwierdzenia otwiera okno główne).</summary>
     public event Action? DeleteAllLinesRequested;
 
+    /// <summary>Użytkownik chce usunąć linie poziomów przecięte przez nowszy profil (potwierdzenie – okno główne).</summary>
+    public event Action? DeleteCrossedLinesRequested;
+
     /// <summary>Użytkownik przeciągnął linię na nową cenę.</summary>
     public event Action<PriceLine, decimal>? LineMoved;
 
@@ -565,6 +568,8 @@ public sealed partial class ProfileChartControl : FrameworkElement
 
         // Zbliżające się wydarzenia – najniższa warstwa: pod literami profili (także w rozbitym widoku).
         DrawUpcomingEventBand(dc, layout, chartRight);
+        _noteBoxes.Clear();
+        DrawRoundLevels(dc, chartRight);
 
         var latestDayStart = LatestDayStart();
         foreach (var column in layout)
@@ -587,7 +592,8 @@ public sealed partial class ProfileChartControl : FrameworkElement
             DrawDayEventLabels(dc, column); // wydarzenia całodniowe – pod nagłówkiem, pod literami
             DrawProfile(dc, column.View, column.X, column.Width, LetterColumns(column.View) * _letterPx,
                 isLatest: ReferenceEquals(profile, latest));
-            DrawProfileNotes(dc, profile, column.X, column.Width, latestDayStart);
+            DrawProfileNotes(dc, profile, column.X, column.Width, latestDayStart,
+                hasDeltaCaption: column.View.ShowVolume && Appearance.VolumeDelta);
         }
 
         dc.Pop();
@@ -887,6 +893,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
     /// </summary>
     private void DrawTempoGauge(DrawingContext dc, double chartRight, Rect? timer)
     {
+        _gaugeRect = null;
         var tempo = TempoValue;
         if (double.IsNaN(tempo) || !Appearance.TempoGaugeEnabled)
         {
@@ -940,6 +947,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
                 _ => right,
             }, top),
         };
+        _gaugeRect = new Rect(x, y, width, height);
 
         dc.DrawRoundedRectangle(TimerBackgroundBrush, null, new Rect(x, y, width, height), 6, 6);
 
@@ -1374,6 +1382,17 @@ public sealed partial class ProfileChartControl : FrameworkElement
             tagsX += pocText.Width + 6;
         }
 
+        // Liczba TPO profilu (w rozbitym – tej części). Gdy się nie mieści, pomijamy ją: ucięte cyfry wprowadzałyby w błąd.
+        if (style.ShowTpoCount)
+        {
+            var countText = CreateText($"TPO {profile.TotalTpo}", 10, TextBrush, UiTypeface);
+            if (tagsX + countText.Width <= headerRect.Right - 2)
+            {
+                dc.DrawText(countText, new Point(tagsX, 19));
+                tagsX += countText.Width + 6;
+            }
+        }
+
         // Dodatkowe oznaczenia: część rozbitego profilu (np. "2/3 od D") i tryb Split.
         var tags = new List<string>();
         if (profile.PartCount > 1)
@@ -1458,17 +1477,12 @@ public sealed partial class ProfileChartControl : FrameworkElement
 
     /// <summary>
     /// Linie średnich kroczących (z wykresu dziennego) przez całą szerokość wykresu, pod liniami użytkownika.
-    /// Opisy nad liniami przy lewej albo prawej krawędzi; opisy linii leżących blisko siebie są rozsuwane w pionie.
+    /// Zwraca opisy do narysowania po liniach użytkownika (<see cref="DrawAverageLabels"/>).
     /// </summary>
-    private void DrawAverageLines(DrawingContext dc, double chartRight)
+    private List<AverageLabel> DrawAverageLines(DrawingContext dc, double chartRight)
     {
         var overlay = Averages ?? TpoAverageOverlay.Empty;
-        if (overlay.Lines.Count == 0)
-        {
-            return;
-        }
-
-        var labels = new List<(FormattedText Text, double LineY)>();
+        var labels = new List<AverageLabel>();
         foreach (var line in overlay.Lines)
         {
             // Miganie: w fazie wygaszonej linia / pasek znika (opis i cena na osi zostają),
@@ -1491,7 +1505,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
                         new Rect(0, top, Math.Max(0, chartRight), line.BandHeight));
                 }
 
-                labels.Add((CreateText(line.Label, overlay.FontSize, line.Brush, UiTypeface), top - 1));
+                labels.Add(new(CreateText(line.Label, overlay.FontSize, line.Brush, UiTypeface), top - 1, line.LabelPosition));
                 continue;
             }
 
@@ -1507,25 +1521,86 @@ public sealed partial class ProfileChartControl : FrameworkElement
                 dc.DrawLine(pen, new Point(0, y), new Point(chartRight, y));
             }
 
-            labels.Add((CreateText(line.Label, overlay.FontSize, line.Brush, UiTypeface), y - line.Pen.Thickness / 2 - 1));
+            labels.Add(new(CreateText(line.Label, overlay.FontSize, line.Brush, UiTypeface), y - line.Pen.Thickness / 2 - 1, line.LabelPosition));
         }
 
-        // Od góry: opis tuż nad linią, ale nie wyżej niż koniec poprzedniego opisu (bez nakładania).
-        var previousBottom = double.NegativeInfinity;
-        foreach (var (text, lineY) in labels.OrderBy(l => l.LineY))
+        return labels;
+    }
+
+    /// <summary>Opis średniej albo poziomu W/M: tekst, dolna krawędź (nad linią) i strona wykresu.</summary>
+    private readonly record struct AverageLabel(FormattedText Text, double Bottom, LabelPosition Position);
+
+    // Miejsca zajęte na wykresie – opisy linii, średnich i poziomów W/M je omijają.
+    private readonly List<LabelBox> _roundLevelBoxes = []; // ceny równych poziomów (główna warstwa)
+    private readonly List<LabelBox> _noteBoxes = [];       // tabele pod profilami (główna warstwa)
+    private readonly List<LabelBox> _occupied = [];        // wszystkie, razem z postawionymi już opisami linii
+    private Rect? _timerRect;
+    private Rect? _gaugeRect;
+
+    /// <summary>
+    /// Opisy średnich i poziomów W/M nad liniami, przy lewej albo prawej krawędzi. Opisy linii leżących blisko siebie są
+    /// rozsuwane w pionie, a inne opisy, tabele, zegar i wskaźnik tempa – omijane w poziomie.
+    /// </summary>
+    private void DrawAverageLabels(DrawingContext dc, List<AverageLabel> labels, double chartRight)
+    {
+        foreach (var side in labels.GroupBy(l => l.Position))
         {
-            var top = Math.Max(lineY - text.Height, previousBottom);
-            var x = overlay.LabelPosition == LabelPosition.Left ? 8 : chartRight - text.Width - 8;
-            // Półprzezroczyste tło – opis czytelny także nad literami profili.
-            dc.DrawRoundedRectangle(TimerBackgroundBrush, null, new Rect(x - 3, top, text.Width + 6, text.Height), 3, 3);
-            dc.DrawText(text, new Point(x, top));
-            previousBottom = top + text.Height;
+            // Od góry: opis tuż nad linią, ale nie wyżej niż koniec poprzedniego opisu (bez nakładania).
+            var atLeft = side.Key == LabelPosition.Left;
+            var previousBottom = double.NegativeInfinity;
+            foreach (var (text, bottom, _) in side.OrderBy(l => l.Bottom))
+            {
+                var top = Math.Max(bottom - text.Height, previousBottom);
+                var width = text.Width + 6;
+                var left = LabelPlacement.FindLeft(_occupied, top, top + text.Height, width,
+                    preferred: atLeft ? 5 : chartRight - width - 5, moveLeft: !atLeft, min: 0, max: chartRight);
+                // Półprzezroczyste tło – opis czytelny także nad literami profili.
+                dc.DrawRoundedRectangle(TimerBackgroundBrush, null, new Rect(left, top, width, text.Height), 3, 3);
+                dc.DrawText(text, new Point(left + 3, top));
+                previousBottom = top + text.Height;
+            }
+        }
+    }
+
+    private static LabelBox ToBox(Rect rect) => new(rect.Left, rect.Top, rect.Right, rect.Bottom);
+
+    /// <summary>
+    /// Miejsce opisu linii użytkownika o podanej górnej krawędzi: przy krawędzi wykresu albo obok zajętego miejsca
+    /// (zapamiętane, żeby następne opisy je omijały).
+    /// </summary>
+    private Point PlaceLineLabel(PriceLine line, FormattedText label, double top, double chartRight)
+    {
+        var atLeft = line.LabelPosition == LabelPosition.Left;
+        var width = label.Width + 8; // z tłem opisu
+        var bottom = top + label.Height;
+        var left = LabelPlacement.FindLeft(_occupied, top, bottom, width,
+            preferred: atLeft ? 4 : chartRight - width - 4, moveLeft: !atLeft, min: 0, max: chartRight);
+        _occupied.Add(new LabelBox(left, top - 1, left + width, bottom + 1));
+        return new Point(left + 4, top);
+    }
+
+    /// <summary>Zbiera miejsca zajęte przed rysowaniem opisów linii.</summary>
+    private void CollectOccupied()
+    {
+        _occupied.Clear();
+        _occupied.AddRange(_roundLevelBoxes);
+        _occupied.AddRange(_noteBoxes);
+        if (_timerRect is { } timer)
+        {
+            _occupied.Add(ToBox(timer));
+        }
+
+        if (_gaugeRect is { } gauge)
+        {
+            _occupied.Add(ToBox(gauge));
         }
     }
 
     /// <summary>Rysuje poziome linie cenowe przez całą szerokość wykresu.</summary>
     private void DrawPriceLines(DrawingContext dc, double chartRight)
     {
+        CollectOccupied();
+        var labels = new List<(PriceLine Line, FormattedText Text, Brush Brush, bool Stored, double Top)>();
         foreach (var line in DrawnLines())
         {
             var price = GetDisplayedPrice(line);
@@ -1556,16 +1631,22 @@ public sealed partial class ProfileChartControl : FrameworkElement
             if (!string.IsNullOrWhiteSpace(labelText))
             {
                 var label = CreateText(labelText, 11, stored ? LabelTextBrushOn(line.Color) : brush, SymbolTypeface);
-                var labelX = line.LabelPosition == LabelPosition.Left ? 8 : chartRight - label.Width - 8;
-                var labelY = y - label.Height - line.Thickness / 2 - 1;
-                if (stored)
-                {
-                    labelY -= 1; // miejsce na tło nad linią
-                    dc.DrawRoundedRectangle(brush, null, new Rect(labelX - 4, labelY - 1, label.Width + 8, label.Height + 2), 3, 3);
-                }
-
-                dc.DrawText(label, new Point(labelX, labelY));
+                var labelY = y - label.Height - line.Thickness / 2 - 1 - (stored ? 1 : 0); // z bazy: miejsce na tło nad linią
+                labels.Add((line, label, brush, stored, labelY));
             }
+        }
+
+        // Opisy po wszystkich liniach – żadna linia ich nie przekreśla.
+        foreach (var (line, label, brush, stored, top) in labels)
+        {
+            var position = PlaceLineLabel(line, label, top, chartRight);
+            if (stored || line.LabelPosition == LabelPosition.Left) // po lewej są litery profili – opis zawsze na tle
+            {
+                dc.DrawRoundedRectangle(stored ? brush : TimerBackgroundBrush, null,
+                    new Rect(position.X - 4, top - 1, label.Width + 8, label.Height + 2), 3, 3);
+            }
+
+            dc.DrawText(label, position);
         }
     }
 
@@ -1606,8 +1687,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
                         (string.IsNullOrWhiteSpace(line.Label) ? string.Empty : $"  {line.Label}");
 
         var label = CreateText(labelText, 11, brush, SymbolTypeface);
-        var labelX = line.LabelPosition == LabelPosition.Left ? 8 : chartRight - label.Width - 8;
-        dc.DrawText(label, new Point(labelX, y - label.Height - thickness / 2 - 3));
+        dc.DrawText(label, PlaceLineLabel(line, label, y - label.Height - thickness / 2 - 3, chartRight));
     }
 
     /// <summary>Etykieta poziomu alarmowego na osi: ciemne tło z ramką w kolorze poziomu (zwykłe linie mają pełne tło).</summary>
@@ -1770,6 +1850,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
                 Id = Guid.NewGuid(),
                 Price = _draggedLinePrice,
                 IsLocked = false,
+                SourceStart = null,
                 Alert = line.Alert is { } alert ? alert with { IsTriggered = false, LastTriggered = null } : null,
             }
             : null;
@@ -1855,6 +1936,11 @@ public sealed partial class ProfileChartControl : FrameworkElement
             return; // pasek VIX/16 – przeciąganie albo powrót na cenę
         }
 
+        if (e.ClickCount == 1 && TryStartRuler(position))
+        {
+            return; // linijka (włączona albo Shift) – pomiar zamiast przesuwania wykresu
+        }
+
         var line = HitTestLine(position);
 
         if (e.ClickCount == 2)
@@ -1891,7 +1977,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
     {
         var position = e.GetPosition(this);
         TrackCursor(position);
-        if (TrackVixDrag(position))
+        if (TrackVixDrag(position) || TrackRuler(position))
         {
             return;
         }
@@ -1902,7 +1988,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
             // Z Ctrl – nad każdą linią (kopiować można też zablokowaną).
             var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
             Cursor = HitTestLine(position) is { } hover && (ctrl || !hover.IsLocked) ? Cursors.SizeNS
-                : VixHoverCursor(position) ?? (CrosshairEnabled ? Cursors.Cross : null);
+                : VixHoverCursor(position) ?? (CrosshairEnabled || RulerEnabled ? Cursors.Cross : null);
             return;
         }
 
@@ -1926,7 +2012,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
-        if (EndVixDrag())
+        if (EndVixDrag() || EndRuler())
         {
             return;
         }
@@ -2063,8 +2149,12 @@ public sealed partial class ProfileChartControl : FrameworkElement
                 menu.Items.Add(CreateMenuItem("🔒 Zablokuj wszystkie linie", () => LockAllRequested?.Invoke(true)));
                 menu.Items.Add(CreateMenuItem("🔓 Odblokuj wszystkie linie", () => LockAllRequested?.Invoke(false)));
                 menu.Items.Add(CreateMenuItem($"🗑 Usuń wszystkie poziomy cenowe ({Lines.Count})…", () => DeleteAllLinesRequested?.Invoke()));
+                menu.Items.Add(CreateMenuItem("🗑 Usuń poziomy cenowe przecięte przez nowszy profil…", () => DeleteCrossedLinesRequested?.Invoke()));
             }
         }
+
+        // Linijki – usunięcie tej pod kursorem albo wszystkich (na górze menu).
+        AddRulerMenuItems(menu, position);
 
         // Dźwięk zbliżającego się wydarzenia gra w kółko – wyciszenie na górze menu.
         if (EventBands is { SoundLooping: true })
@@ -2114,6 +2204,16 @@ public sealed partial class ProfileChartControl : FrameworkElement
             case Key.C:
                 SetCurrentValue(CrosshairEnabledProperty, !CrosshairEnabled); // kursor z liniami – wł./wył.
                 e.Handled = true;
+                break;
+            case Key.R:
+                SetCurrentValue(RulerEnabledProperty, !RulerEnabled); // linijka – wł./wył.
+                e.Handled = true;
+                break;
+            case Key.Escape:
+                e.Handled = ClearMeasure(); // przerywa rysowanie albo usuwa pomiar linijki
+                break;
+            case Key.Enter:
+                e.Handled = PinMeasure(); // pomiar linijki zostaje na wykresie
                 break;
         }
     }
@@ -2329,6 +2429,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
 
         var add = CreateMenuItem("➕ Dodaj zaznaczone linie",
             () => AddProfileLinesRequested?.Invoke(profile, _profileLines));
+        add.ToolTip = "Bez duplikatów: linia tego poziomu na innej cenie zostanie zastąpiona, na tej samej – zostaje. Poziomy alarmowe bez zmian.";
 
         void UpdateAdd() => add.IsEnabled = _profileLines != ProfileLineLevels.None;
 

@@ -85,6 +85,13 @@ public sealed partial class MainViewModel
         set => SaveAppearance(_settings with { PeriodVolume = _settings.PeriodVolume with { Enabled = value } });
     }
 
+    /// <summary>Równe poziomy (wielokrotności kroku instrumentu, np. 100).</summary>
+    public bool ShowRoundLevels
+    {
+        get => _settings.RoundLevels.Enabled;
+        set => SaveAppearance(_settings with { RoundLevels = _settings.RoundLevels with { Enabled = value } });
+    }
+
     // --- Opisy dnia ---
 
     /// <summary>Opisy analizy na profilach dziennych – dla wykresu.</summary>
@@ -262,6 +269,7 @@ public sealed partial class MainViewModel
                      nameof(OvernightLevelsLastDay), nameof(OvernightLevelsAllDays), nameof(OvernightLevelsNone),
                      nameof(ShowTpoAverages), nameof(TpoAverageToggles),
                      nameof(ShowPeriodLevels), nameof(PeriodLevelToggles),
+                     nameof(ShowRoundLevels),
                  })
         {
             OnPropertyChanged(name);

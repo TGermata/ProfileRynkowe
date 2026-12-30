@@ -181,6 +181,37 @@ public sealed class ProfileStatsTests
     }
 
     [Fact]
+    public void Baza_TrwajacaSesja_AktualnaLiczbaTpoWJednymWierszu()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"mp-stats-{Guid.NewGuid():N}.db");
+        try
+        {
+            var store = new MarketProfile.DataFeed.Storage.MarketDataStore(path);
+            var earlier = Stats(Profile(105, (100, 110, 105), (102, 108, 104))) with { IsComplete = false };
+            // Ta sama litera B, szerszy zakres: liczba okresów bez zmian, TPO więcej.
+            var later = Stats(Profile(105, (100, 110, 105), (102, 109, 109))) with { IsComplete = false };
+            Assert.Equal(earlier.Periods, later.Periods);
+            Assert.True(later.TotalTpo > earlier.TotalTpo);
+
+            store.SaveProfileStats("ES", [earlier]);
+            Assert.Equal(earlier.TotalTpo, Assert.Single(store.ReadProfileStats("ES")).TotalTpo);
+            store.SaveProfileStats("ES", [later]);
+
+            var read = Assert.Single(store.ReadProfileStats("ES"));
+            Assert.Equal(later.TotalTpo, read.TotalTpo);
+            Assert.False(read.IsComplete);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            foreach (var file in new[] { path, path + "-wal", path + "-shm" })
+            {
+                File.Delete(file);
+            }
+        }
+    }
+
+    [Fact]
     public void NietknietePoc_PoziomyDoKtorychCenaNieWrocila()
     {
         var day1 = Profile(Start.AddDays(-2), 100, (95, 105, 100), (98, 102, 100), (99, 101, 100)); // POC ok. 100

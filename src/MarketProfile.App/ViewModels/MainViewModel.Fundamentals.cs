@@ -198,6 +198,11 @@ public sealed partial class MainViewModel
     /// </summary>
     private async Task RefreshFundamentalsAsync(bool force)
     {
+        if (force)
+        {
+            _instrumentPricesChecked.Clear(); // kursy na wykresach (SPY.KURS) – przy następnym wczytaniu znów z IB
+        }
+
         if (_fundamentalsRefreshing)
         {
             return;

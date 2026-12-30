@@ -97,4 +97,55 @@ public sealed class FundamentalSeriesTests
         Assert.Equal(expected!.Value * 100, last.Value, 6);
         Assert.Equal(20, last.Value, 6); // 4 × 10 / 200
     }
+
+    private static Bar Daily(int y, int m, int d, decimal close) =>
+        new(new DateTimeOffset(y, m, d, 0, 0, 0, TimeSpan.Zero), close, close, close, close, 0);
+
+    private static DateTimeOffset T(int y, int m, int d) => new(y, m, d, 0, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void MonthlyCloses_LastCloseOfMonth_DatedAtMonthEnd()
+    {
+        Bar[] bars =
+        [
+            Daily(2026, 3, 30, 101), Daily(2026, 3, 31, 102), Daily(2026, 4, 1, 103),
+            Daily(2026, 6, 29, 110), // maj bez notowań – luka
+            Daily(2026, 2, 27, 99), // nie po kolei
+            Daily(2026, 7, 2, 0), // zła cena – pominięta
+        ];
+
+        var points = FundamentalSeries.MonthlyCloses(bars);
+
+        Assert.Equal([T(2026, 2, 28), T(2026, 3, 31), T(2026, 4, 30), T(2026, 6, 30)], points.Select(p => p.Time));
+        Assert.Equal([99, 102, 103, 110], points.Select(p => p.Value));
+    }
+
+    [Fact]
+    public void PriceSeries_ResolvesForAnyTicker()
+    {
+        var resolved = FundamentalSeries.Resolve("spy.kurs");
+
+        Assert.NotNull(resolved);
+        Assert.Equal("SPY", resolved.Value.Ticker);
+        Assert.True(FundamentalSeries.IsPrice(resolved.Value.Series));
+        Assert.False(FundamentalSeries.IsPrice(FundamentalSeries.Find("CENA")!));
+        Assert.Equal(["AAPL.KURS", "SPY.KURS"], SeriesFormula.Parse("AAPL.KURS/SPY.KURS", FundamentalSeries.Symbols).Symbols.Order());
+    }
+
+    [Fact]
+    public void Formula_PriceOverQuarterlySeries_JoinsOnQuarterEnds()
+    {
+        var spy = FundamentalSeries.MonthlyCloses([Daily(2026, 5, 29, 500), Daily(2026, 6, 30, 520), Daily(2026, 7, 31, 530)]);
+        IReadOnlyList<SeriesPoint> eps = [new(T(2026, 3, 31), 4), new(T(2026, 6, 30), 5)];
+        var formula = SeriesFormula.Parse("SPY.KURS/AAPL.EPS_TTM", FundamentalSeries.Symbols);
+
+        var points = formula.Evaluate(new Dictionary<string, IReadOnlyList<SeriesPoint>>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["SPY.KURS"] = spy, ["AAPL.EPS_TTM"] = eps,
+        });
+
+        var point = Assert.Single(points);
+        Assert.Equal(T(2026, 6, 30), point.Time);
+        Assert.Equal(104, point.Value, 6);
+    }
 }

@@ -26,6 +26,12 @@ public static class FundamentalSeries
     /// <summary>Separator tickera i symbolu w formule, np. AAPL.ROE.</summary>
     public const char TickerSeparator = '.';
 
+    /// <summary>
+    /// Seria ceny instrumentu na koniec miesiąca (dowolny ticker z IB, np. SPY.KURS) – nie z danych SEC, tylko ze świec
+    /// dziennych (<see cref="MonthlyCloses"/>).
+    /// </summary>
+    public const string PriceSymbol = "KURS";
+
     public static IReadOnlyList<FundamentalSeriesDefinition> All { get; } = Build();
 
     private static IReadOnlyList<FundamentalSeriesDefinition> Build()
@@ -50,6 +56,9 @@ public static class FundamentalSeries
             new("FCF", "FCF (kw., mln USD)", "Wolne przepływy pieniężne: przepływy operacyjne minus nakłady inwestycyjne.",
                 c => c.At(FundamentalMetric.OperatingCashFlow) is { } cfo ? Mln(cfo - (c.At(FundamentalMetric.Capex) ?? 0)) : null),
             new("CENA", "Cena (koniec kwartału, USD)", "Cena zamknięcia akcji z IB na koniec kwartału.", c => c.Price),
+            new(PriceSymbol, "Kurs (koniec miesiąca)",
+                "Cena zamknięcia z IB na koniec każdego miesiąca – dowolny ticker: SPY.KURS, QQQ.KURS, SPX.KURS, ES.KURS, GLD.KURS.\n" +
+                "Bez przedrostka – wybrana spółka. Spółka nie musi być na liście (ceny pobierają się z IB).", c => c.Price),
             new("KAPITALIZACJA", "Kapitalizacja (mln USD)", "Wartość rynkowa wszystkich akcji na koniec kwartału.", c => Mln(c.Valuation.MarketCap)),
             new("PE", "P/E", "Cena do zysku na akcję z 4 kwartałów – ile lat zysków płaci się za akcję.", c => c.Valuation.Pe),
             new("PS", "P/S", "Kapitalizacja do przychodów z 4 kwartałów.", c => c.Valuation.Ps),
@@ -135,6 +144,33 @@ public static class FundamentalSeries
         return candidates.MinBy(c => Math.Abs(c.DayNumber - date.DayNumber));
     }
 
+    /// <summary>Czy seria to cena instrumentu na koniec miesiąca (<see cref="PriceSymbol"/>).</summary>
+    public static bool IsPrice(FundamentalSeriesDefinition definition) =>
+        string.Equals(definition.Symbol, PriceSymbol, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Zamknięcia na koniec miesiąca ze świec dziennych: ostatnia świeca każdego miesiąca, z datą ostatniego dnia
+    /// miesiąca (00:00 UTC – jak punkty kwartalne, więc na końcach kwartałów daty są wspólne ze wskaźnikami). Bieżący
+    /// miesiąc – ostatnie dostępne zamknięcie.
+    /// </summary>
+    public static IReadOnlyList<SeriesPoint> MonthlyCloses(IEnumerable<Bar> dailyBars)
+    {
+        var closes = new SortedDictionary<DateTimeOffset, (DateTimeOffset Time, double Close)>();
+        foreach (var bar in dailyBars)
+        {
+            var date = bar.Time.UtcDateTime; // data sesji (jak ceny spółek – FundamentalsCompanyRow.SetPrices)
+            var monthEnd = new DateTimeOffset(date.Year, date.Month, DateTime.DaysInMonth(date.Year, date.Month), 0, 0, 0, TimeSpan.Zero);
+            var close = (double)bar.Close;
+            if (double.IsFinite(close) && close > 0 &&
+                (!closes.TryGetValue(monthEnd, out var current) || bar.Time >= current.Time))
+            {
+                closes[monthEnd] = (bar.Time, close);
+            }
+        }
+
+        return [.. closes.Select(c => new SeriesPoint(c.Key, c.Value.Close))];
+    }
+
     private static double? Mln(double? value) => value / Million;
 
     private static double? Pct(double? value) => value * 100;
@@ -143,6 +179,6 @@ public static class FundamentalSeries
     {
         public bool IsKnown(string symbol) => Resolve(symbol) is not null;
 
-        public string Hint => "np. ROE, PE, MARZA_NETTO, AAPL.ROE – lista serii po lewej";
+        public string Hint => "np. ROE, PE, MARZA_NETTO, AAPL.ROE, SPY.KURS – lista serii po lewej";
     }
 }

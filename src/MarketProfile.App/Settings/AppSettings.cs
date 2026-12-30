@@ -206,6 +206,9 @@ public sealed record AppSettings
     /// <summary>Kursor z liniami ceny i czasu na wykresie TPO (panel narzędzi, klawisz C).</summary>
     public bool ShowCrosshair { get; init; }
 
+    /// <summary>Linijka – pomiar punktów i ceny między dwoma punktami wykresu TPO (panel narzędzi, klawisz R).</summary>
+    public bool ShowRuler { get; init; }
+
     /// <summary>Położenie panelu narzędzi na wykresie TPO (od lewego górnego rogu wykresu).</summary>
     public double ToolPanelLeft { get; init; } = 12;
 
@@ -253,6 +256,12 @@ public sealed record AppSettings
 
     /// <summary>Czy kody produktów CME (do pobierania SETTLE) zostały już uzupełnione w zapisanej liście instrumentów.</summary>
     public bool CmeDefaultsApplied { get; init; }
+
+    /// <summary>Czy poprzedni (bledszy) domyślny wygląd równych poziomów został już zamieniony na obecny.</summary>
+    public bool RoundLevelDefaultsApplied { get; init; }
+
+    /// <summary>Czy opisy poziomów W/M i zapisanych linii WEAK_… zostały już jednorazowo przestawione na lewo.</summary>
+    public bool LevelLabelsLeftApplied { get; init; }
 
     /// <summary>Skala pasków dla <see cref="ControlSize"/>.</summary>
     [JsonIgnore]
@@ -339,6 +348,9 @@ public sealed record AppSettings
     /// <summary>Dzień tygodnia w nagłówku profilu (np. „Dzienna pt 13.11”).</summary>
     public bool ShowWeekday { get; init; } = true;
 
+    /// <summary>Liczba TPO (liter) w nagłówku profilu (np. „TPO 43”).</summary>
+    public bool ShowTpoCount { get; init; } = true;
+
     /// <summary>Strzałki początku (otwarcia) i końca (zamknięcia) rysowania profilu.</summary>
     public ProfileArrowsStyle Arrows { get; init; } = new();
 
@@ -348,11 +360,19 @@ public sealed record AppSettings
     /// <summary>Linia HalfBack – połowa wysokości profilu (włączenie, styl linii, kolor, grubość, krycie).</summary>
     public HalfBackStyle HalfBack { get; init; } = new();
 
+    /// <summary>Równe poziomy (wielokrotności kroku instrumentu, np. 100) na wykresie TPO.</summary>
+    public RoundLevelsStyle RoundLevels { get; init; } = new();
+
     /// <summary>Pasek oczekiwanego ruchu dziennego VIX/16 na wykresie TPO (włączenie, wygląd, położenie).</summary>
     public VixRangeStyle VixRange { get; init; } = new();
 
     /// <summary>Linie cen profilu (HIGH / LOW / POC) dodawane z menu podręcznego profilu (kolor, grubość).</summary>
     public ProfileLevelLinesStyle ProfileLevelLines { get; init; } = new();
+
+    /// <summary>Kolor nowych linii poziomów profilu danej sesji.</summary>
+    public string ProfileLineColor(string sessionName) => SessionNames.IsDay(sessionName)
+        ? ProfileLevelLines.Color
+        : ProfileLevelLines.NightColor ?? NightColors.LetterColor;
 
     /// <summary>Słabe poziomy (WEAK_HIGH / WEAK_LOW / WEAK_PROFILE) – przełączniki z menu „Wyświetlanie”.</summary>
     public WeakLevelsSettings WeakLevels { get; init; } = new();
@@ -465,7 +485,7 @@ public sealed record AppSettings
     {
         if (Instruments.Count > 0)
         {
-            return WithDownloadDefaults().WithCmeDefaults().WithoutLegacySessionFields();
+            return WithDownloadDefaults().WithCmeDefaults().WithRoundLevelDefaults().WithoutLegacySessionFields();
         }
 
         TimeOnly Parse(string? text, TimeOnly fallback) =>
@@ -485,7 +505,7 @@ public sealed record AppSettings
                 : i)
             .ToList();
 
-        return (this with { Instruments = instruments, DownloadDefaultsApplied = true, CmeDefaultsApplied = true })
+        return (this with { Instruments = instruments, DownloadDefaultsApplied = true, CmeDefaultsApplied = true, RoundLevelDefaultsApplied = true })
             .WithoutLegacySessionFields();
     }
 
@@ -501,6 +521,27 @@ public sealed record AppSettings
         NightSessionEnd = null,
         IbContractMonth = null,
     };
+
+    /// <summary>Jednorazowo zamienia poprzedni domyślny wygląd równych poziomów na obecny; wygląd zmieniony ręcznie zostaje.</summary>
+    private AppSettings WithRoundLevelDefaults()
+    {
+        if (RoundLevelDefaultsApplied)
+        {
+            return this;
+        }
+
+        var oldMinor = new RoundLevelLineStyle { Thickness = 1, Opacity = 45 };
+        var oldMajor = RoundLevelsStyle.DefaultMajor with { Thickness = 3, Opacity = 85 };
+        return this with
+        {
+            RoundLevels = RoundLevels with
+            {
+                Minor = RoundLevels.Minor == oldMinor ? new RoundLevelLineStyle() : RoundLevels.Minor,
+                Major = RoundLevels.Major == oldMajor ? RoundLevelsStyle.DefaultMajor : RoundLevels.Major,
+            },
+            RoundLevelDefaultsApplied = true,
+        };
+    }
 
     /// <summary>Jednorazowo uzupełnia kody produktów CME wbudowanych instrumentów w liście z wcześniejszej wersji.</summary>
     private AppSettings WithCmeDefaults()
@@ -767,6 +808,50 @@ public sealed record SplitMidlineStyle
 }
 
 /// <summary>
+/// Równe poziomy – linie na wielokrotnościach kroku instrumentu (<see cref="Instrument.RoundLevelStep"/>), pod literami;
+/// co dziesiąta (główna) ma własny, mocniejszy wygląd.
+/// </summary>
+public sealed record RoundLevelsStyle
+{
+    /// <summary>Czy pokazywać równe poziomy (menu „Wyświetlanie”).</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>Wygląd zwykłych poziomów (np. 7700).</summary>
+    public RoundLevelLineStyle Minor { get; init; } = new();
+
+    /// <summary>Wygląd głównych poziomów (np. 8000).</summary>
+    public RoundLevelLineStyle Major { get; init; } = DefaultMajor;
+
+    /// <summary>Czy pisać cenę przy linii.</summary>
+    public bool ShowPrice { get; init; } = true;
+
+    /// <summary>Strona wykresu, po której stoi cena.</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<LabelPosition>))]
+    public LabelPosition PricePosition { get; init; } = LabelPosition.Right;
+
+    /// <summary>Domyślny wygląd głównych poziomów.</summary>
+    public static RoundLevelLineStyle DefaultMajor { get; } =
+        new() { Style = LineStyle.Solid, Color = "#FF80AB", Thickness = 4, Opacity = 100 };
+}
+
+/// <summary>Linia równego poziomu: styl, kolor, grubość i krycie.</summary>
+public sealed record RoundLevelLineStyle
+{
+    /// <summary>Styl linii (ciągła, kreskowana, kropkowana).</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<LineStyle>))]
+    public LineStyle Style { get; init; } = LineStyle.Dashed;
+
+    /// <summary>Kolor linii i ceny (#RRGGBB).</summary>
+    public string Color { get; init; } = "#F48FB1";
+
+    /// <summary>Grubość linii w pikselach.</summary>
+    public int Thickness { get; init; } = 2;
+
+    /// <summary>Krycie w procentach (100 = pełny kolor).</summary>
+    public int Opacity { get; init; } = 70;
+}
+
+/// <summary>
 /// HalfBack – pozioma linia na połowie wysokości profilu (środek między najwyższym a najniższym wierszem),
 /// rysowana przez całą szerokość liter TPO.
 /// </summary>
@@ -822,6 +907,9 @@ public sealed record ProfileLevelLinesStyle
     /// <summary>Kolor linii (#RRGGBB).</summary>
     public string Color { get; init; } = "#FF5252";
 
+    /// <summary>Kolor linii profilu sesji nocnej (#RRGGBB); null – taki jak litery profilu nocnego.</summary>
+    public string? NightColor { get; init; }
+
     /// <summary>Grubość linii w pikselach.</summary>
     public int Thickness { get; init; } = 2;
 
@@ -830,6 +918,12 @@ public sealed record ProfileLevelLinesStyle
 
     /// <summary>Krycie linii poziomów zapamiętanych w bazie (słabe poziomy) – rysowanych z opisem na tle.</summary>
     public int StoredOpacity { get; init; } = 100;
+
+    /// <summary>
+    /// Usuwanie poziomów przeciętych przez nowszy profil: o ile wierszy TPO profil musi wyjść za poziom z obu stron
+    /// (0 = wystarczy jeden tick).
+    /// </summary>
+    public int CrossMarginRows { get; init; } = 1;
 }
 
 /// <summary>Słabe poziomy cenowe – tryb pracy (progi są w ustawieniach każdego instrumentu).</summary>
@@ -906,7 +1000,7 @@ public sealed record ChartNotesStyle
     /// <summary>Znacznik PULLBACK LOW / HIGH dnia trendowego.</summary>
     public bool ShowPullback { get; init; } = true;
 
-    /// <summary>Linia opisu pod profilem (relacja wartości, trend, otwarcie względem nocy, luka względem High / Low dnia poprzedniego).</summary>
+    /// <summary>Tabela pod profilem (wartość albo trend, otwarcie, luka i inwentarz względem poprzedniego dnia).</summary>
     public bool ShowNoteText { get; init; } = true;
 
     /// <summary>Poziomy sesji nocnej ONH / ONL / ON POC.</summary>
@@ -1169,8 +1263,8 @@ public sealed record TpoAveragesStyle
 
 /// <summary>
 /// Poziomy HIGH / LOW poprzedniego tygodnia i miesiąca (M_LAST_HIGH, M_LAST_LOW, W_LAST_HIGH, W_LAST_LOW) ze świec
-/// sesji kasowej, rysowane na wykresie TPO jak średnie dzienne. Opis po stronie, czcionka, krycie, wartość w opisie,
-/// cena na osi i miganie – wspólne ze średnimi (<see cref="TpoAveragesStyle"/>).
+/// sesji kasowej, rysowane na wykresie TPO jak średnie dzienne. Czcionka, wartość w opisie, cena na osi i miganie –
+/// wspólne ze średnimi (<see cref="TpoAveragesStyle"/>).
 /// </summary>
 public sealed record PeriodLevelsSettings
 {
@@ -1179,6 +1273,10 @@ public sealed record PeriodLevelsSettings
 
     /// <summary>Krycie linii i opisów wszystkich poziomów (%) – jak krycie średnich.</summary>
     public int Opacity { get; init; } = 85;
+
+    /// <summary>Strona wykresu, po której stoją opisy (osobna od strony opisów średnich).</summary>
+    [JsonConverter(typeof(JsonStringEnumConverter<LabelPosition>))]
+    public LabelPosition LabelPosition { get; init; } = LabelPosition.Left;
 
     /// <summary>Styl każdego poziomu (brakujące rodzaje – styl domyślny, patrz <see cref="For"/>).</summary>
     public IReadOnlyList<PeriodLevelStyle> Levels { get; init; } = [.. Core.PeriodLevels.All.Select(PeriodLevelStyle.Default)];

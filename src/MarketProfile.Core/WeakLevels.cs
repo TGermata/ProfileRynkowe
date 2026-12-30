@@ -52,6 +52,18 @@ public sealed partial record WeakLevel(WeakLevelKind Kind, LevelSide Side, decim
     public static string LabelFor(string name, DateOnly date) =>
         $"{name}_{date.ToString("dd'.'MM'.'yyyy", System.Globalization.CultureInfo.InvariantCulture)}";
 
+    /// <summary>Strona wykresu, po której domyślnie stoi opis linii poziomu profilu: słabe poziomy – po lewej, pozostałe – po prawej.</summary>
+    public static LabelPosition LabelSide(string label) =>
+        CrossedLines.ParseLabel(label) is { } l && l.Name.StartsWith("WEAK_", StringComparison.Ordinal)
+            ? LabelPosition.Left
+            : LabelPosition.Right;
+
+    /// <summary>Linia słabego poziomu z opisem przestawionym na lewo; inne linie i poziomy alarmowe – bez zmian (ten sam obiekt).</summary>
+    public static PriceLine MoveLabelLeft(PriceLine line) =>
+        !line.IsAlert && line.LabelPosition != LabelPosition.Left && LabelSide(line.Label) == LabelPosition.Left
+            ? line with { LabelPosition = LabelPosition.Left }
+            : line;
+
     /// <summary>
     /// Opis zapisany w starym formacie (NAZWA_dd:MM:yy, np. WEAK_LOW_27:11:25) → nowy (NAZWA_dd.MM.yyyy);
     /// inne opisy bez zmian.
@@ -147,9 +159,10 @@ public static class WeakLevelDetector
         return level.Side == LevelSide.High ? high >= level.Price + distance : low <= level.Price - distance;
     }
 
-    /// <summary>Czy poziom unieważniła któraś z sesji, które zaczęły się po jego wystąpieniu.</summary>
+    /// <summary>Czy poziom unieważniła któraś z sesji kasowych, które zaczęły się po jego wystąpieniu (cena nocna się nie liczy).</summary>
     public static bool IsCrossedLater(WeakLevel level, IEnumerable<ProfileSnapshot> profiles, int crossRows) =>
-        profiles.Any(p => !p.IsEmpty && p.SessionStart > level.OccurredAt && IsCrossed(level, p.High, p.Low, p.RowHeight, crossRows));
+        profiles.Any(p => !p.IsEmpty && SessionNames.IsDay(p.Session.Name) && p.SessionStart > level.OccurredAt &&
+                          IsCrossed(level, p.High, p.Low, p.RowHeight, crossRows));
 
     /// <summary>
     /// Wszystkie słabe poziomy zakończonych sesji kasowych (sesja jest zakończona, gdy po niej jest już kolejny profil),

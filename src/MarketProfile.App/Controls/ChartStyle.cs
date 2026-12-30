@@ -119,6 +119,9 @@ public sealed class ChartStyle
     /// <summary>Czy w nagłówku profilu pokazywać dzień tygodnia.</summary>
     public bool ShowWeekday { get; init; } = true;
 
+    /// <summary>Czy w nagłówku profilu pokazywać liczbę TPO.</summary>
+    public bool ShowTpoCount { get; init; } = true;
+
     /// <summary>Polski skrót dnia tygodnia: pon, wt, śr, czw, pt, sob, niedz.</summary>
     public static string WeekdayShort(DateOnly date) => date.DayOfWeek switch
     {
@@ -162,6 +165,9 @@ public sealed class ChartStyle
 
     /// <summary>Pióro linii HalfBack – połowy wysokości profilu (null = linia wyłączona).</summary>
     public Pen? HalfBackPen { get; init; }
+
+    /// <summary>Wygląd równych poziomów (null = wyłączone).</summary>
+    public RoundLevelPens? RoundLevels { get; init; }
 
     /// <summary>Krycie (%) linii poziomów profilu (HIGH / LOW / POC / HB / WEAK_…).</summary>
     public int ProfileLineOpacity { get; init; } = 70;
@@ -278,6 +284,7 @@ public sealed class ChartStyle
             ShowInitialBalance = settings.ShowInitialBalance,
             ShowPoc = settings.ShowPoc,
             ShowWeekday = settings.ShowWeekday,
+            ShowTpoCount = settings.ShowTpoCount,
             ShowOpenArrow = settings.Arrows.ShowOpen,
             ShowCloseArrow = settings.Arrows.ShowClose,
             OpenArrowBrush = ColorUtil.ToBrush(settings.Arrows.OpenColor),
@@ -298,6 +305,7 @@ public sealed class ChartStyle
             TempoGaugeEnabled = settings.TempoGauge,
             TempoGaugePosition = settings.TempoGaugePosition,
             SplitMidlinePen = midlinePen,
+            RoundLevels = RoundLevelPens.Create(settings.RoundLevels),
             HalfBackPen = halfBackPen,
             ProfileLineOpacity = Math.Clamp(settings.ProfileLevelLines.Opacity, 5, 100),
             StoredLevelOpacity = Math.Clamp(settings.ProfileLevelLines.StoredOpacity, 5, 100),
@@ -340,4 +348,28 @@ public sealed class ChartStyle
 
     /// <summary>Styl domyślny (przed wczytaniem ustawień).</summary>
     public static ChartStyle Default { get; } = Create(new AppSettings());
+}
+
+/// <summary>Gotowe pióra równych poziomów i pędzle cen przy liniach.</summary>
+public sealed record RoundLevelPens(Pen MinorPen, Pen MajorPen, Brush MinorTextBrush, Brush MajorTextBrush, bool ShowPrice, bool PriceOnLeft)
+{
+    /// <summary>Najmniejsze krycie ceny (%) – czytelna także przy bladej linii.</summary>
+    private const int MinTextOpacity = 80;
+
+    /// <summary>Tworzy pióra z ustawień; null, gdy równe poziomy są wyłączone.</summary>
+    public static RoundLevelPens? Create(RoundLevelsStyle style) => style.Enabled
+        ? new(CreatePen(style.Minor), CreatePen(style.Major), TextBrush(style.Minor), TextBrush(style.Major), style.ShowPrice, style.PricePosition == LabelPosition.Left)
+        : null;
+
+    private static Brush TextBrush(RoundLevelLineStyle line) => ColorUtil.ToBrush(line.Color, Math.Max(MinTextOpacity, line.Opacity));
+
+    private static Pen CreatePen(RoundLevelLineStyle line)
+    {
+        var pen = new Pen(ColorUtil.ToBrush(line.Color, line.Opacity), Math.Clamp(line.Thickness, 1, 10))
+        {
+            DashStyle = ChartStyle.ToDashStyle(line.Style),
+        };
+        pen.Freeze();
+        return pen;
+    }
 }

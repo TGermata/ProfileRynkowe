@@ -651,7 +651,8 @@
                                                           TempoStateText="{Binding TempoStateLabel}"
                                                           VixRange="{Binding VixRangeStyle}" VixValue="{Binding VixValue}" VixSourceText="{Binding VixSourceText}"
                                                           VixRangePrice="{Binding VixRangePrice}"
-                                                          CrosshairEnabled="{Binding ShowCrosshair}"
+                                                          RoundLevelStep="{Binding SelectedInstrument.RoundLevelStep}"
+                                                          CrosshairEnabled="{Binding ShowCrosshair}" RulerEnabled="{Binding ShowRuler}" InstrumentSymbol="{Binding SelectedInstrument.Symbol}"
                                                           ProfileNotes="{Binding ProfileStatsList}" NotesStyle="{Binding NotesStyle}"
                                                           ProfilesToFit="{Binding ProfilesOnScreen}" />
 
@@ -663,6 +664,8 @@
                                         <WrapPanel Orientation="Horizontal">
                                             <ToggleButton Content="✛ Kursor" IsChecked="{Binding ShowCrosshair}" Style="{StaticResource ToolToggle}"
                                                           ToolTip="Kursor z liniami: cena na osi cen, profil i słupek TPO (litera, godziny) na dole wykresu (klawisz C)" />
+                                            <ToggleButton Content="📏 Linijka" IsChecked="{Binding ShowRuler}" Style="{StaticResource ToolToggle}"
+                                                          ToolTip="Linijka: przeciągnij myszą między dwoma punktami – różnica w punktach, tickach i %, ceny A → B i liczba profili (klawisz R).&#x0a;Kolejne przeciągnięcie zastępuje pomiar; kliknięcie albo Esc go usuwa. Bez włączania: Shift + przeciągnięcie.&#x0a;Enter albo prawy przycisk → „Zostaw linijkę na wykresie” – linijka zostaje (także po wyłączeniu narzędzia); usuwanie z menu prawego przycisku." />
                                             <ToggleButton Content="▮ VIX/16" IsChecked="{Binding ShowVixRange}" Style="{StaticResource ToolToggle}"
                                                           ToolTip="Pasek oczekiwanego ruchu dziennego VIX/16 – przeciągaj myszą; 2× klik – na bieżącą cenę. Wygląd: Ustawienia → Profile → Linie i znaczniki" />
                                         </WrapPanel>
@@ -790,7 +793,7 @@
                                                         <CheckBox Content="Karta otwarcia" IsChecked="{Binding ShowOpeningCard}"
                                                                   ToolTip="Przy nowym profilu (symulacja i na żywo): otwarcie vs VA poprz. dnia, GAP, inwentarz, noc, HB, typ otwarcia" />
                                                         <CheckBox Content="Opis pod profilem" IsChecked="{Binding ShowNoteText}"
-                                                                  ToolTip="Pod profilem dnia: migracja VA względem poprzedniego dnia (albo dzień trendowy), otwarcie względem nocy (ONH / ONL), inwentarz względem SETTLE poprzedniego dnia, GAP względem High / Low poprzedniego dnia" />
+                                                                  ToolTip="Tabela pod profilem dnia: Wartość – migracja VA względem poprzedniego dnia (albo Trend); Otwarcie – względem VA i zakresu poprzedniego dnia; GAP – od jego High / Low; Inwentarz – od jego SETTLE (✓C – skorygowany w okresie C, ✗ – nieskorygowany, … – sesja trwa)" />
                                                     </StackPanel>
                                                 </WrapPanel>
                                             </TabItem>
@@ -815,6 +818,10 @@
                                                         </ItemsControl>
                                                     </StackPanel>
                                                     <StackPanel Style="{StaticResource MenuColumn}">
+                                                        <TextBlock Text="Równe poziomy" Style="{StaticResource MenuGroup}" />
+                                                        <CheckBox Content="Pokaż równe poziomy" IsChecked="{Binding ShowRoundLevels}"
+                                                                  ToolTip="Linie na okrągłych cenach (co 100 punktów: 7600, 7700…), co dziesiąta wyróżniona (8000). Wygląd: Ustawienia → Profile → Linie i znaczniki; krok: Ustawienia → Instrumenty" />
+
                                                         <TextBlock Text="Średnie SMA (D)" Style="{StaticResource MenuGroup}" />
                                                         <CheckBox Content="Pokazuj średnie" IsChecked="{Binding ShowTpoAverages}"
                                                                   ToolTip="Linie / pasy średnich z wykresu dziennego na wykresie TPO (styl: Ustawienia → Wykres D/W/M)" />
@@ -854,7 +861,7 @@
                                                         <CheckBox Content="Wykrywaj automatycznie" IsChecked="{Binding WeakLevelsAutoDetect}"
                                                                   ToolTip="Po zakończeniu sesji kasowej: WEAK_HIGH / WEAK_LOW / WEAK_PROFILE do bazy i linie na wykresie. Wyłączone – tylko ręcznie (menu profilu, Analiza wstecz). Progi: Ustawienia → Instrumenty." />
                                                         <CheckBox Content="Usuwaj linie przeciętych" IsChecked="{Binding WeakLevelsAutoRemoveLines}"
-                                                                  ToolTip="Gdy cena przejdzie za poziom o próg instrumentu, poziom znika z bazy, a jego linia z wykresu" />
+                                                                  ToolTip="Gdy cena sesji kasowej przejdzie za poziom o próg instrumentu, poziom znika z bazy, a jego linia z wykresu" />
                                                         <Button Content="Analiza wstecz" Click="OnWeakLevelsBackClick" Focusable="False" FontSize="11"
                                                                 Margin="0,3,0,0" Padding="6,1" HorizontalAlignment="Left"
                                                                 ToolTip="Słabe poziomy wszystkich wczytanych sesji kasowych: nieprzecięte do bazy i linie na wykresie" />

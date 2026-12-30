@@ -240,7 +240,7 @@
                                         <ColumnDefinition Width="*" />
                                     </Grid.ColumnDefinitions>
                                     <Grid.RowDefinitions>
-                                        <RowDefinition /><RowDefinition />
+                                        <RowDefinition /><RowDefinition /><RowDefinition />
                                     </Grid.RowDefinitions>
 
                                     <TextBlock Grid.Row="0" Text="Tick" />
@@ -253,6 +253,13 @@
                                     <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
                                         <TextBox Text="{Binding TicksPerRow}" Width="50" ToolTip="Wysokość wiersza TPO w tickach dla tego instrumentu" />
                                         <TextBlock Style="{StaticResource Hint}" Text="puste = jak w Profile → TPO" />
+                                    </StackPanel>
+
+                                    <TextBlock Grid.Row="2" Text="Krok równych poziomów" />
+                                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                                        <TextBox Text="{Binding RoundLevelStep}" Width="50"
+                                                 ToolTip="Linie na wielokrotnościach tej liczby, co dziesiąta wyróżniona" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="w punktach ceny: 100 dla ES, np. 1 dla CL, 0.01 dla 6E" />
                                     </StackPanel>
                                 </Grid>
                             </GroupBox>
@@ -440,6 +447,8 @@
                                                       IsChecked="{Binding ShowPoc}" />
                                             <CheckBox Content="Dzień tygodnia w nagłówku profilu (np. „Dzienna pt 13.11”)"
                                                       IsChecked="{Binding ShowWeekday}" />
+                                            <CheckBox Content="Liczba TPO w nagłówku profilu (np. „TPO 43”)"
+                                                      IsChecked="{Binding ShowTpoCount}" />
                                         </StackPanel>
 
                                         <TextBlock Grid.Row="2" Text="Inwentarz" />
@@ -508,6 +517,51 @@
                                     </StackPanel>
                                 </GroupBox>
 
+                                <!-- Równe poziomy – linie na wielokrotnościach kroku instrumentu. -->
+                                <GroupBox Header="Równe poziomy (co 100, wyróżnione co 1000)">
+                                    <StackPanel>
+                                        <CheckBox Content="Pokaż równe poziomy na wykresie Profil" IsChecked="{Binding RoundLevelsEnabled}" />
+                                        <StackPanel IsEnabled="{Binding RoundLevelsEnabled}">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                                    <ColumnDefinition Width="Auto" /><ColumnDefinition Width="Auto" />
+                                                </Grid.ColumnDefinitions>
+                                                <Grid.RowDefinitions>
+                                                    <RowDefinition /><RowDefinition /><RowDefinition />
+                                                </Grid.RowDefinitions>
+
+                                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Linia" />
+                                                <TextBlock Grid.Row="0" Grid.Column="2" Text="Kolor" />
+                                                <TextBlock Grid.Row="0" Grid.Column="3" Text="Grubość (px)" />
+                                                <TextBlock Grid.Row="0" Grid.Column="4" Text="Krycie (%)" />
+
+                                                <TextBlock Grid.Row="1" Grid.Column="0" Text="Zwykłe (np. 7700)" />
+                                                <ComboBox Grid.Row="1" Grid.Column="1" Width="110" SelectedValue="{Binding RoundMinorLineStyle}"
+                                                          ItemsSource="{Binding LineStyles}" DisplayMemberPath="Value" SelectedValuePath="Key" />
+                                                <controls:ColorPicker Grid.Row="1" Grid.Column="2" Color="{Binding RoundMinorColor}" />
+                                                <TextBox Grid.Row="1" Grid.Column="3" Text="{Binding RoundMinorThickness}" Width="45" HorizontalAlignment="Left" />
+                                                <TextBox Grid.Row="1" Grid.Column="4" Text="{Binding RoundMinorOpacity}" Width="45" HorizontalAlignment="Left" />
+
+                                                <TextBlock Grid.Row="2" Grid.Column="0" Text="Główne (np. 8000)" />
+                                                <ComboBox Grid.Row="2" Grid.Column="1" Width="110" SelectedValue="{Binding RoundMajorLineStyle}"
+                                                          ItemsSource="{Binding LineStyles}" DisplayMemberPath="Value" SelectedValuePath="Key" />
+                                                <controls:ColorPicker Grid.Row="2" Grid.Column="2" Color="{Binding RoundMajorColor}" />
+                                                <TextBox Grid.Row="2" Grid.Column="3" Text="{Binding RoundMajorThickness}" Width="45" HorizontalAlignment="Left" />
+                                                <TextBox Grid.Row="2" Grid.Column="4" Text="{Binding RoundMajorOpacity}" Width="45" HorizontalAlignment="Left" />
+                                            </Grid>
+                                            <StackPanel Orientation="Horizontal">
+                                                <CheckBox Content="Cena przy linii" IsChecked="{Binding RoundShowPrice}" VerticalAlignment="Center" />
+                                                <ComboBox Width="110" Margin="12,4,4,4" IsEnabled="{Binding RoundShowPrice}"
+                                                          ItemsSource="{Binding PricePositions}" DisplayMemberPath="Value" SelectedValuePath="Key"
+                                                          SelectedValue="{Binding RoundPricePosition}" />
+                                            </StackPanel>
+                                        </StackPanel>
+                                        <TextBlock Style="{StaticResource Hint}" TextWrapping="Wrap"
+                                                   Text="Linie są pod literami profili. Krok (domyślnie 100) ustawiasz osobno dla instrumentu: Instrumenty → Notowania; główny jest co dziesiąty poziom. Po oddaleniu wykresu zostają same główne." />
+                                    </StackPanel>
+                                </GroupBox>
+
                                 <!-- Pasek oczekiwanego ruchu dziennego VIX/16 (przesuwany myszą). -->
                                 <GroupBox Header="Pasek oczekiwanego ruchu dziennego (VIX / 16)">
                                     <StackPanel>
@@ -546,10 +600,13 @@
                                                 <ColumnDefinition Width="Auto" /><ColumnDefinition Width="*" />
                                             </Grid.ColumnDefinitions>
                                             <Grid.RowDefinitions>
-                                                <RowDefinition /><RowDefinition />
+                                                <RowDefinition /><RowDefinition /><RowDefinition />
                                             </Grid.RowDefinitions>
-                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Kolor" />
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="Kolor (dzienne)" />
                                             <controls:ColorPicker Grid.Row="0" Grid.Column="1" Color="{Binding ProfileLinesColor}" />
+                                            <TextBlock Grid.Row="2" Grid.Column="0" Text="Kolor overnight" />
+                                            <controls:ColorPicker Grid.Row="2" Grid.Column="1" Color="{Binding ProfileLinesNightColor}"
+                                                                  ToolTip="Linie dodawane z profilu sesji nocnej. Domyślnie kolor liter profilu nocnego (Kolory TPO)" />
                                             <TextBlock Grid.Row="0" Grid.Column="2" Text="Grubość (px)" Margin="20,4,4,4" />
                                             <TextBox Grid.Row="0" Grid.Column="3" Text="{Binding ProfileLinesThickness}" Width="45" HorizontalAlignment="Left" />
 
@@ -560,6 +617,11 @@
                                             <TextBox Grid.Row="1" Grid.Column="3" Text="{Binding ProfileLinesStoredOpacity}" Width="45" HorizontalAlignment="Left"
                                                      ToolTip="Poziomy zapamiętane w bazie (WEAK_…) – rysowane z opisem na tle" />
                                         </Grid>
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="Margines przecięcia (wiersze TPO)" />
+                                            <TextBox Text="{Binding ProfileLinesCrossMargin}" Width="45"
+                                                     ToolTip="Menu wykresu „Usuń poziomy cenowe przecięte przez nowszy profil”: o ile wierszy TPO nowszy profil sesji kasowej musi wyjść za poziom z obu stron (0 = wystarczy jeden tick)" />
+                                        </StackPanel>
                                         <TextBlock Style="{StaticResource Hint}"
                                                    Text="Linie dodawane z menu podręcznego profilu (prawy przycisk na profilu → „Linie cen profilu”). Opis po prawej: HIGH_dd.mm.rrrr, LOW_dd.mm.rrrr, POC_dd.mm.rrrr, HB_dd.mm.rrrr (HalfBack). Poziomy zapamiętane w bazie (słabe poziomy WEAK_…) mają opis na tle. Ctrl+Z cofa ostatnią operację na liniach. Zmiana stylu dotyczy linii dodawanych później – istniejące linie edytuje się z ich menu." />
                                     </StackPanel>
@@ -1123,13 +1185,20 @@
                                         </ItemsControl.ItemTemplate>
                                     </ItemsControl>
                                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                        <TextBlock Text="Opis linii" Width="140" />
+                                        <RadioButton Content="Po lewej" GroupName="PeriodLevelLabel" IsChecked="{Binding PeriodLevelsLabelLeft}"
+                                                     VerticalAlignment="Center" Margin="4,4,16,4" />
+                                        <RadioButton Content="Po prawej" GroupName="PeriodLevelLabel" IsChecked="{Binding PeriodLevelsLabelRight}"
+                                                     VerticalAlignment="Center" />
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal">
                                         <TextBlock Text="Krycie (%)" Width="140" />
                                         <TextBox Text="{Binding PeriodLevelsOpacity}" Width="45"
                                                  ToolTip="Krycie linii i opisów poziomów W/M (10–100)" />
                                     </StackPanel>
                                 </StackPanel>
                                 <TextBlock Style="{StaticResource Hint}"
-                                           Text="HIGH / LOW poprzedniej świecy tygodniowej i miesięcznej z sesji kasowej (jak „Kasowa” na wykresie D/W/M) – względem dnia najnowszego profilu, w symulacji względem dnia symulacji. Strona opisu, czcionka, wartość w opisie, cena na osi i miganie – wspólne ze średnimi powyżej. HIGH / LOW zamkniętych tygodni i miesięcy są zapisywane w bazie (tabela period_levels) do analizy." />
+                                           Text="HIGH / LOW poprzedniej świecy tygodniowej i miesięcznej z sesji kasowej (jak „Kasowa” na wykresie D/W/M) – względem dnia najnowszego profilu, w symulacji względem dnia symulacji. Czcionka, wartość w opisie, cena na osi i miganie – wspólne ze średnimi powyżej. HIGH / LOW zamkniętych tygodni i miesięcy są zapisywane w bazie (tabela period_levels) do analizy." />
                             </StackPanel>
                         </GroupBox>
                     </StackPanel>

@@ -221,10 +221,10 @@ public sealed partial class MainViewModel
             if (fresh.Count > 0)
             {
                 StoreWeakLevels(fresh);
-                var lines = MissingWeakLines(fresh);
-                if (lines.Count > 0)
+                var (lines, _) = WithWeakLines(fresh);
+                if (!ReferenceEquals(lines, Lines))
                 {
-                    Lines = [.. Lines, .. lines]; // działanie programu – nie trafia do cofania (Ctrl+Z)
+                    Lines = lines; // działanie programu – nie trafia do cofania (Ctrl+Z)
                     SaveDrawings();
                 }
             }
@@ -300,22 +300,23 @@ public sealed partial class MainViewModel
         }
     }
 
-    /// <summary>Linie dla poziomów, których jeszcze nie ma na wykresie (ten sam opis i cena).</summary>
-    private List<PriceLine> MissingWeakLines(IEnumerable<WeakLevel> levels)
+    /// <summary>
+    /// Linie wykresu uzupełnione o słabe poziomy, których jeszcze na nim nie ma, i liczba dodanych; linia HIGH / LOW
+    /// na tej samej cenie dostaje tylko opis WEAK_… (bez zmian – ta sama lista).
+    /// </summary>
+    private (IReadOnlyList<PriceLine> Lines, int Added) WithWeakLines(IEnumerable<WeakLevel> levels)
     {
         var style = _settings.ProfileLevelLines;
-        return levels
-            .Where(l => !Lines.Any(line => line.Label == l.Label && line.Price == l.Price))
-            .Select(l => new PriceLine
+        return ProfileLineMerge.AddWeak(Lines, levels.Select(l => new PriceLine
             {
                 Price = l.Price,
                 Color = style.Color,
                 Thickness = style.Thickness,
                 Style = LineStyle.Solid,
                 Label = l.Label,
-                LabelPosition = LabelPosition.Right,
-            })
-            .ToList();
+                LabelPosition = WeakLevel.LabelSide(l.Label),
+                SourceStart = _snapshots.FirstOrDefault(s => s.TradingDate == l.TradingDate && SessionNames.IsDay(s.Session.Name))?.SessionStart,
+            }));
     }
 
     /// <summary>
@@ -340,17 +341,17 @@ public sealed partial class MainViewModel
         _weakHandled.UnionWith(detected.Select(l => l.Key));
         StoreWeakLevels(active);
 
-        var lines = MissingWeakLines(_weakLevels.Where(IsWeakLevelVisible).OrderBy(l => l.TradingDate));
-        if (lines.Count > 0)
+        var (lines, added) = WithWeakLines(_weakLevels.Where(IsWeakLevelVisible).OrderBy(l => l.TradingDate));
+        if (!ReferenceEquals(lines, Lines))
         {
-            ChangeLines([.. Lines, .. lines]); // polecenie użytkownika – można cofnąć (Ctrl+Z)
+            ChangeLines(lines); // polecenie użytkownika – można cofnąć (Ctrl+Z)
         }
 
         var days = profiles.Take(profiles.Count - 1).Count(p => SessionNames.IsDay(p.Session.Name) && !p.IsEmpty);
         return $"Przeanalizowano zakończone sesje kasowe: {days}.\n" +
                $"Wykryte słabe poziomy: {detected.Count}, z tego nadal obowiązujące: {active.Count}.\n" +
                $"Obowiązujące poziomy {_settings.InstrumentSymbol} ({WeakStoreName}): {_weakLevels.Count}.\n" +
-               $"Dodane linie: {lines.Count}.";
+               $"Dodane linie: {added}.";
     }
 
     /// <summary>
