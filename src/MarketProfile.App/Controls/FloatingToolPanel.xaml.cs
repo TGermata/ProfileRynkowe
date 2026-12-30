@@ -19,6 +19,9 @@ public partial class FloatingToolPanel : UserControl
     public static readonly DependencyProperty ToolsProperty = DependencyProperty.Register(
         nameof(Tools), typeof(object), typeof(FloatingToolPanel), new PropertyMetadata(null));
 
+    public static readonly DependencyProperty HeaderToolsProperty = DependencyProperty.Register(
+        nameof(HeaderTools), typeof(object), typeof(FloatingToolPanel), new PropertyMetadata(null));
+
     public static readonly DependencyProperty IsCollapsedProperty = DependencyProperty.Register(
         nameof(IsCollapsed), typeof(bool), typeof(FloatingToolPanel),
         new FrameworkPropertyMetadata(false, FrameworkPropertyMetadataOptions.BindsTwoWayByDefault,
@@ -57,6 +60,13 @@ public partial class FloatingToolPanel : UserControl
         set => SetValue(ToolsProperty, value);
     }
 
+    /// <summary>Opcjonalny przełącznik w nagłówku (obok strzałki zwijania).</summary>
+    public object? HeaderTools
+    {
+        get => GetValue(HeaderToolsProperty);
+        set => SetValue(HeaderToolsProperty, value);
+    }
+
     /// <summary>Czy panel jest zwinięty do nagłówka.</summary>
     public bool IsCollapsed
     {
@@ -82,7 +92,14 @@ public partial class FloatingToolPanel : UserControl
             return; // klik na strzałce zwijania
         }
 
-        _dragOffset = e.GetPosition(this);
+        if (Parent is not IInputElement parent)
+        {
+            return;
+        }
+
+        // We współrzędnych rodzica – panel może być powiększony (LayoutTransform).
+        var position = e.GetPosition(parent);
+        _dragOffset = new Point(position.X - Left, position.Y - Top);
         Header.CaptureMouse();
         e.Handled = true; // nie przekazujemy do wykresu pod spodem
     }
@@ -134,8 +151,9 @@ public partial class FloatingToolPanel : UserControl
             return;
         }
 
-        Canvas.SetLeft(this, Math.Clamp(Left, 0, Math.Max(0, parent.ActualWidth - ActualWidth)));
-        Canvas.SetTop(this, Math.Clamp(Top, 0, Math.Max(0, parent.ActualHeight - ActualHeight)));
+        var size = LayoutTransform.TransformBounds(new Rect(0, 0, ActualWidth, ActualHeight)); // rozmiar po powiększeniu
+        Canvas.SetLeft(this, Math.Clamp(Left, 0, Math.Max(0, parent.ActualWidth - size.Width)));
+        Canvas.SetTop(this, Math.Clamp(Top, 0, Math.Max(0, parent.ActualHeight - size.Height)));
     }
 
     private bool IsInToggle(DependencyObject source)

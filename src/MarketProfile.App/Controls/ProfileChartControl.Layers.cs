@@ -9,8 +9,9 @@ namespace MarketProfile.App.Controls;
 /// wykresu z literami:
 ///  1. linie – linie cenowe, poziomy alarmowe, średnie, ostatnia cena i ich etykiety na osi
 ///     (miganie alarmów i średnich, przeciąganie linii, zmiana listy linii),
-///  2. HUD – zegar okresu TPO i wskaźnik tempa (zmieniają się kilka razy na sekundę),
-///  3. kursor z liniami (ruch myszy).
+///  2. handel – pozycja i zlecenia wirtualnego konta (wynik zmienia się co tick, przeciąganie poziomów),
+///  3. HUD – zegar okresu TPO i wskaźnik tempa (zmieniają się kilka razy na sekundę),
+///  4. kursor z liniami (ruch myszy).
 /// Główna warstwa (OnRender) rysuje tylko tło, profile, wydarzenia i podziałkę osi; po każdym jej przerysowaniu
 /// warstwy są odświeżane, bo zależą od położenia i powiększenia wykresu.
 /// </summary>
@@ -26,17 +27,19 @@ public sealed partial class ProfileChartControl
     private void AddLayers()
     {
         AddVisualChild(_linesLayer);
+        AddVisualChild(_tradingLayer);
         AddVisualChild(_hudLayer);
         AddVisualChild(_crosshairLayer);
     }
 
-    protected override int VisualChildrenCount => 3;
+    protected override int VisualChildrenCount => 4;
 
     protected override Visual GetVisualChild(int index) => index switch
     {
         0 => _linesLayer,
-        1 => _hudLayer,
-        2 => _crosshairLayer,
+        1 => _tradingLayer,
+        2 => _hudLayer,
+        3 => _crosshairLayer,
         _ => throw new ArgumentOutOfRangeException(nameof(index)),
     };
 
@@ -51,6 +54,7 @@ public sealed partial class ProfileChartControl
     {
         UpdateHud(); // przed liniami – opisy linii omijają zegar i wskaźnik tempa
         UpdateLinesLayer();
+        UpdateTradingLayer(); // po liniach – etykiety omijają ich opisy
         UpdateCrosshair(); // etykiety kursora (cena, słupek) na nowo
     }
 
@@ -69,6 +73,7 @@ public sealed partial class ProfileChartControl
         DrawPriceLines(dc, chartRight);
         DrawAverageLabels(dc, averageLabels, chartRight);
         DrawVixRange(dc, chartRight);
+        DrawTradeMarkers(dc);
         dc.Pop();
 
         DrawAxisMarkers(dc, chartRight, latest);

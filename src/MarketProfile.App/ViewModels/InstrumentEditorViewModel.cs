@@ -76,6 +76,13 @@ public sealed class InstrumentEditorViewModel : ObservableObject
     /// <summary>Krok równych poziomów na wykresie (w punktach ceny).</summary>
     public string RoundLevelStep { get; set; } = string.Empty;
 
+    // --- Handel na wirtualnym koncie ---
+
+    /// <summary>Wartość punktu (puste = domyślna dla symbolu).</summary>
+    public string PointValue { get; set; } = string.Empty;
+    public string Commission { get; set; } = string.Empty;
+    public string SlippageTicks { get; set; } = string.Empty;
+
     /// <summary>Czy pobierać w tle historię tego instrumentu do bazy.</summary>
     public bool DownloadData { get; set; }
 
@@ -107,6 +114,9 @@ public sealed class InstrumentEditorViewModel : ObservableObject
         WeakProfileRows = i.WeakProfileRows.ToString(CultureInfo.InvariantCulture);
         WeakCrossRows = i.WeakCrossRows.ToString(CultureInfo.InvariantCulture);
         RoundLevelStep = i.RoundLevelStep.ToString(CultureInfo.InvariantCulture);
+        PointValue = i.PointValue?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+        Commission = i.Commission.ToString(CultureInfo.InvariantCulture);
+        SlippageTicks = i.SlippageTicks.ToString(CultureInfo.InvariantCulture);
         OnPropertyChanged(string.Empty); // odśwież wszystkie pola w oknie
     }
 
@@ -226,6 +236,27 @@ public sealed class InstrumentEditorViewModel : ObservableObject
             return $"{name}: krok równych poziomów musi być liczbą większą od 0 (np. 100).";
         }
 
+        decimal? pointValue = null;
+        if (!string.IsNullOrWhiteSpace(PointValue))
+        {
+            if (!decimal.TryParse(PointValue.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var value) || value <= 0)
+            {
+                return $"{name}: wartość punktu musi być liczbą większą od 0 (np. 50 dla ES) albo zostaw puste.";
+            }
+
+            pointValue = value;
+        }
+
+        if (!decimal.TryParse(Commission?.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var commission))
+        {
+            return $"{name}: prowizja musi być liczbą od 0 (np. 2.25).";
+        }
+
+        if (!SettingsViewModel.TryParseInt(SlippageTicks, 0, 1_000, out var slippageTicks))
+        {
+            return $"{name}: poślizg podaj w tickach – liczba od 0 do 1000.";
+        }
+
         instrument = new Instrument
         {
             Symbol = Symbol.Trim().ToUpperInvariant(),
@@ -253,6 +284,9 @@ public sealed class InstrumentEditorViewModel : ObservableObject
             WeakProfileRows = weakProfileRows,
             WeakCrossRows = weakCrossRows,
             RoundLevelStep = roundStep,
+            PointValue = pointValue,
+            Commission = commission,
+            SlippageTicks = slippageTicks,
         };
         return null;
     }

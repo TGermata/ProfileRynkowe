@@ -1,0 +1,310 @@
+<UserControl x:Class="MarketProfile.App.Controls.TradingPanel"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Width="292" UseLayoutRounding="True" KeyboardNavigation.TabNavigation="Cycle"
+             PreviewMouseLeftButtonDown="OnPreviewMouseLeftButtonDown" PreviewMouseWheel="OnPreviewMouseWheel" PreviewKeyDown="OnPreviewKeyDown"
+             ButtonBase.Click="OnSpinClick">
+    <!-- Panel „Handel”: nowe zlecenie (zawsze na górze, żeby przyciski nie zmieniały miejsca), otwarte pozycje, stan konta. Kolory i style: TradingStyles.xaml. -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="TradingStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="Show" />
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <StackPanel Margin="8,4,8,6">
+
+        <!-- ===== Nowe zlecenie ===== -->
+        <StackPanel>
+            <Border Style="{StaticResource TradeSegments}" Margin="0,0,0,8">
+                <UniformGrid Rows="1">
+                    <RadioButton Style="{StaticResource TradeSegment}" Content="Rynek" IsChecked="{Binding IsMarket}" />
+                    <RadioButton Style="{StaticResource TradeSegment}" Content="Limit" IsChecked="{Binding IsLimit}" />
+                    <RadioButton Style="{StaticResource TradeSegment}" Content="Stop" IsChecked="{Binding IsStop}" />
+                </UniformGrid>
+            </Border>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="98" /><ColumnDefinition Width="80" /><ColumnDefinition Width="32" /><ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" /><RowDefinition Height="30" /><RowDefinition Height="30" /><RowDefinition Height="30" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.ColumnSpan="4" Height="30" Visibility="{Binding NeedsPrice, Converter={StaticResource Show}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="98" /><ColumnDefinition Width="80" /><ColumnDefinition />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource TradeLabelText}" Text="Cena" />
+                    <TextBox Grid.Column="1" Style="{StaticResource TradeInput}" Tag="Price" Text="{Binding PriceText, UpdateSourceTrigger=LostFocus}"
+                             AutomationProperties.Name="Cena zlecenia" AutomationProperties.AutomationId="TradePrice" />
+                </Grid>
+
+                <Border Grid.Row="1" Style="{StaticResource TradeSegments}" Margin="0,0,8,0" Height="26" Padding="1">
+                    <UniformGrid Rows="1">
+                        <RadioButton Style="{StaticResource TradeSegment}" Content="Ilość" Padding="0" IsChecked="{Binding SizeFromQuantity}"
+                                     ToolTip="Podajesz liczbę kontraktów" />
+                        <RadioButton Style="{StaticResource TradeSegment}" Content="Ryzyko" Padding="0" IsChecked="{Binding SizeFromRisk}"
+                                     ToolTip="Podajesz kwotę, którą możesz stracić na SL – liczba kontraktów liczy się sama" />
+                    </UniformGrid>
+                </Border>
+                <TextBox Grid.Row="1" Grid.Column="1" Style="{StaticResource TradeInput}" Tag="Size" Text="{Binding SizeText, UpdateSourceTrigger=LostFocus}"
+                         AutomationProperties.Name="Wielkość zlecenia" AutomationProperties.AutomationId="TradeSize" />
+                <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource TradeLabelText}" Text="{Binding SizeUnit}" Margin="6,0,0,0" />
+                <TextBlock Grid.Row="1" Grid.Column="3" Style="{StaticResource TradeLabelText}" Text="{Binding SizeHint}" HorizontalAlignment="Right" />
+
+                <CheckBox Grid.Row="2" Style="{StaticResource TradeCheck}" Content="Stop loss" IsChecked="{Binding StopLossEnabled}" />
+                <TextBox Grid.Row="2" Grid.Column="1" Style="{StaticResource TradeInput}" Tag="StopLoss" Text="{Binding StopLossText, UpdateSourceTrigger=LostFocus}"
+                         IsEnabled="{Binding StopLossEnabled}" AutomationProperties.Name="Odległość stop lossa" AutomationProperties.AutomationId="TradeStopLoss" />
+                <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource TradeLabelText}" Text="{Binding StopLossUnit}" Margin="6,0,0,0" />
+                <TextBlock Grid.Row="2" Grid.Column="3" Style="{StaticResource TradeLabelText}" Text="{Binding StopLossHint}" HorizontalAlignment="Right"
+                           Visibility="{Binding StopLossEnabled, Converter={StaticResource Show}}" />
+
+                <CheckBox Grid.Row="3" Style="{StaticResource TradeCheck}" Content="{Binding TargetName}" IsChecked="{Binding TakeProfitEnabled}" />
+                <TextBox Grid.Row="3" Grid.Column="1" Style="{StaticResource TradeInput}" Tag="TakeProfit" Text="{Binding TakeProfitText, UpdateSourceTrigger=LostFocus}"
+                         IsEnabled="{Binding TakeProfitEnabled}" AutomationProperties.Name="Odległość take profitu" AutomationProperties.AutomationId="TradeTakeProfit" />
+                <TextBlock Grid.Row="3" Grid.Column="2" Style="{StaticResource TradeLabelText}" Text="{Binding TakeProfitUnit}" Margin="6,0,0,0" />
+                <TextBlock Grid.Row="3" Grid.Column="3" Style="{StaticResource TradeLabelText}" Text="{Binding TakeProfitHint}" HorizontalAlignment="Right"
+                           Visibility="{Binding HasOneTarget, Converter={StaticResource Show}}" />
+                <TextBox Grid.Row="3" Grid.Column="3" Style="{StaticResource TradeInput}" Tag="Share" Text="{Binding ShareText, UpdateSourceTrigger=LostFocus}"
+                         Visibility="{Binding HasSecondTarget, Converter={StaticResource Show}}" ToolTip="Jaka część pozycji zamyka się na tym TP"
+                         AutomationProperties.Name="Udział TP 1" AutomationProperties.AutomationId="TradeShare" />
+            </Grid>
+            <Grid Height="30" Visibility="{Binding HasSecondTarget, Converter={StaticResource Show}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="98" /><ColumnDefinition Width="80" /><ColumnDefinition Width="32" /><ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource TradeLabelText}" Text="{Binding Target2Name}" Margin="21,0,0,0" />
+                <TextBox Grid.Column="1" Style="{StaticResource TradeInput}" Tag="TakeProfit2" Text="{Binding TakeProfit2Text, UpdateSourceTrigger=LostFocus}"
+                         AutomationProperties.Name="Odległość TP 2" AutomationProperties.AutomationId="TradeTakeProfit2" />
+                <TextBlock Grid.Column="2" Style="{StaticResource TradeLabelText}" Text="{Binding TakeProfitUnit}" Margin="6,0,0,0" />
+                <TextBlock Grid.Column="3" Text="{Binding Share2Text, Mode=OneWay}" HorizontalAlignment="Right" Margin="0,0,22,0" ToolTip="Reszta pozycji">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource TradeLabelText}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasThirdTarget}" Value="True">
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+                <TextBox Grid.Column="3" Style="{StaticResource TradeInput}" Tag="Share2" Text="{Binding Share2Text, UpdateSourceTrigger=LostFocus}"
+                         Visibility="{Binding HasThirdTarget, Converter={StaticResource Show}}" ToolTip="Jaka część pozycji zamyka się na tym TP"
+                         AutomationProperties.Name="Udział TP 2" AutomationProperties.AutomationId="TradeShare2" />
+            </Grid>
+            <Grid Height="30" Visibility="{Binding HasThirdTarget, Converter={StaticResource Show}}">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="98" /><ColumnDefinition Width="80" /><ColumnDefinition Width="32" /><ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <TextBlock Style="{StaticResource TradeLabelText}" Text="{Binding Target3Name}" Margin="21,0,0,0" />
+                <TextBox Grid.Column="1" Style="{StaticResource TradeInput}" Tag="TakeProfit3" Text="{Binding TakeProfit3Text, UpdateSourceTrigger=LostFocus}"
+                         AutomationProperties.Name="Odległość TP 3" AutomationProperties.AutomationId="TradeTakeProfit3" />
+                <TextBlock Grid.Column="2" Style="{StaticResource TradeLabelText}" Text="{Binding TakeProfitUnit}" Margin="6,0,0,0" />
+                <TextBlock Grid.Column="3" Style="{StaticResource TradeLabelText}" Text="{Binding Share3Text, Mode=OneWay}" HorizontalAlignment="Right" Margin="0,0,22,0"
+                           ToolTip="Reszta pozycji" />
+            </Grid>
+            <DockPanel Visibility="{Binding TakeProfitEnabled, Converter={StaticResource Show}}">
+                <Button DockPanel.Dock="Right" Style="{StaticResource TradeLinkButton}" Content="− Usuń TP" Command="{Binding RemoveTargetCommand}"
+                        Visibility="{Binding HasSecondTarget, Converter={StaticResource Show}}" ToolTip="Usuwa ostatni TP; pozycja dzieli się po równo na pozostałe"
+                        AutomationProperties.AutomationId="TradeRemoveTarget" />
+                <Button Style="{StaticResource TradeLinkButton}" Content="+ Dodaj TP" Command="{Binding AddTargetCommand}" HorizontalAlignment="Left"
+                        Visibility="{Binding CanAddTarget, Converter={StaticResource Show}}" AutomationProperties.AutomationId="TradeAddTarget"
+                        ToolTip="Kolejny take profit (najwyżej 3): każdy zamyka część pozycji, ostatni – resztę" />
+            </DockPanel>
+            <DockPanel Margin="0,6,0,8">
+                <TextBlock DockPanel.Dock="Right" Style="{StaticResource TradeLabelText}" Text="{Binding RewardText}" />
+                <TextBlock Style="{StaticResource TradeLabelText}" Text="{Binding RiskText}" />
+            </DockPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition /><ColumnDefinition Width="6" /><ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <Button Style="{StaticResource TradeOrderButton}" Background="{StaticResource TradeSell}" Command="{Binding SellCommand}"
+                        IsEnabled="{Binding CanTrade}" ToolTip="Shift+S na wykresie – sprzedaj po rynku" AutomationProperties.Name="Sprzedaj" AutomationProperties.AutomationId="TradeSell">
+                    <StackPanel>
+                        <TextBlock Text="SPRZEDAJ" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        <TextBlock Text="{Binding OrderPriceText}" FontSize="14" HorizontalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                    </StackPanel>
+                </Button>
+                <Button Grid.Column="2" Style="{StaticResource TradeOrderButton}" Background="{StaticResource TradeBuy}" Command="{Binding BuyCommand}"
+                        IsEnabled="{Binding CanTrade}" ToolTip="Shift+B na wykresie – kup po rynku" AutomationProperties.Name="Kup" AutomationProperties.AutomationId="TradeBuy">
+                    <StackPanel>
+                        <TextBlock Text="KUP" FontSize="11" FontWeight="SemiBold" HorizontalAlignment="Center" />
+                        <TextBlock Text="{Binding OrderPriceText}" FontSize="14" HorizontalAlignment="Center" Typography.NumeralAlignment="Tabular" />
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </StackPanel>
+
+        <!-- ===== Otwarte pozycje: każda osobno, z własnym wynikiem i przyciskami ===== -->
+        <StackPanel Visibility="{Binding HasPositions, Converter={StaticResource Show}}">
+            <Border Style="{StaticResource TradeSeparator}" Margin="0,8,0,4" />
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" Text="{Binding ProfitText}" FontSize="20" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
+                           ToolTip="Łączny wynik otwartych pozycji" AutomationProperties.AutomationId="TradeProfit">
+                    <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{StaticResource TradeText}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ProfitSign}" Value="1">
+                                        <Setter Property="Foreground" Value="{StaticResource TradeProfit}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding ProfitSign}" Value="-1">
+                                        <Setter Property="Foreground" Value="{StaticResource TradeLoss}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                </TextBlock>
+                <TextBlock Style="{StaticResource TradeLabelText}" Text="{Binding PositionsText}" AutomationProperties.AutomationId="TradePositions" />
+            </DockPanel>
+            <ScrollViewer MaxHeight="222" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,2,0,0">
+                <ItemsControl ItemsSource="{Binding Positions}" Focusable="False">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,3">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition /><ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition /><RowDefinition />
+                                </Grid.RowDefinitions>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource TradeLabelText}" Text="{Binding Number}" />
+                                    <TextBlock Text="{Binding Name}" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center" Margin="5,0,0,0"
+                                               AutomationProperties.AutomationId="TradePosition">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource TradeSellText}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsLong}" Value="True">
+                                                        <Setter Property="Foreground" Value="{StaticResource TradeBuyText}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                    <TextBlock Style="{StaticResource TradeValueText}" Text="{Binding Entry}" Margin="7,0,0,0" ToolTip="Cena wejścia" />
+                                </StackPanel>
+                                <TextBlock Grid.Column="1" Text="{Binding Profit}" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Right"
+                                           VerticalAlignment="Center" Typography.NumeralAlignment="Tabular">
+                                    <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{StaticResource TradeText}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ProfitSign}" Value="1">
+                                        <Setter Property="Foreground" Value="{StaticResource TradeProfit}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding ProfitSign}" Value="-1">
+                                        <Setter Property="Foreground" Value="{StaticResource TradeLoss}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Grid.Row="1" Style="{StaticResource TradeLabelText}" Text="{Binding Levels}" TextTrimming="CharacterEllipsis" />
+                                <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right">
+                                    <Button Style="{StaticResource TradeRowButton}" Content="½" Command="{Binding CloseHalfCommand}" IsEnabled="{Binding CanCloseHalf}"
+                                            AutomationProperties.Name="Zamknij połowę" AutomationProperties.AutomationId="TradeCloseHalf"
+                                            ToolTip="Zamyka połowę tej pozycji po rynku (od 2 kontraktów)" />
+                                    <Button Style="{StaticResource TradeRowButton}" Content="⇄" Command="{Binding ReverseCommand}"
+                                            AutomationProperties.Name="Odwróć" AutomationProperties.AutomationId="TradeReverse"
+                                            ToolTip="Zamyka tę pozycję i otwiera taką samą po drugiej stronie, z SL i TP z pól powyżej" />
+                                    <Button Style="{StaticResource TradeRowButton}" Content="✕" Command="{Binding CloseCommand}"
+                                            AutomationProperties.Name="Zamknij" AutomationProperties.AutomationId="TradeClose" ToolTip="Zamyka tę pozycję po rynku" />
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+        </StackPanel>
+
+        <!-- ===== Break even: osobno dla każdego kierunku; bez pozycji widoczny, ale nieaktywny ===== -->
+        <Button Style="{StaticResource TradeButton}" Content="{Binding BreakEvenLongText}" Command="{Binding BreakEvenLongCommand}"
+                IsEnabled="{Binding CanBreakEvenLong}" Visibility="{Binding HasLongs, Converter={StaticResource Show}}" FontWeight="SemiBold" Margin="0,6,0,0"
+                AutomationProperties.AutomationId="TradeBreakEvenLong"
+                ToolTip="Stop lossy wszystkich pozycji long na wspólny poziom, przy którym ich łączny wynik = 0 (średnia cena wejść + prowizja i poślizg). Pozycja bez stopa dostaje nowy, a stop ustawiony już lepiej zostaje." />
+        <Button Style="{StaticResource TradeButton}" Content="{Binding BreakEvenShortText}" Command="{Binding BreakEvenShortCommand}"
+                IsEnabled="{Binding CanBreakEvenShort}" Visibility="{Binding HasShorts, Converter={StaticResource Show}}" FontWeight="SemiBold" Margin="0,6,0,0"
+                AutomationProperties.AutomationId="TradeBreakEvenShort"
+                ToolTip="Stop lossy wszystkich pozycji short na wspólny poziom, przy którym ich łączny wynik = 0 (średnia cena wejść + prowizja i poślizg). Pozycja bez stopa dostaje nowy, a stop ustawiony już lepiej zostaje." />
+        <Button Content="Break even" IsEnabled="False" FontWeight="SemiBold" Margin="0,6,0,0"
+                ToolTip="Ustawia stop loss na zero: zabezpiecza przed stratą, po prowizji i poślizgu. Aktywny, gdy otwarte pozycje są na plusie.">
+            <Button.Style>
+                <Style TargetType="Button" BasedOn="{StaticResource TradeButton}">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding HasPositions}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Button.Style>
+        </Button>
+        <Button Style="{StaticResource TradeButton}" Content="Zamknij wszystkie pozycje" Command="{Binding CloseAllCommand}" Margin="0,4,0,0"
+                IsEnabled="{Binding CanCloseAll}" Visibility="{Binding HasPositions, Converter={StaticResource Show}}"
+                AutomationProperties.AutomationId="TradeCloseAll" ToolTip="Zamyka po rynku wszystkie otwarte pozycje, long i short (Shift+X na wykresie)" />
+
+        <!-- ===== Komunikat (stała wysokość – układ nie skacze) i zlecenia oczekujące ===== -->
+        <TextBlock Text="{Binding Message}" FontSize="11" Height="16" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" ToolTip="{Binding Message}"
+                   AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="TradeMessage">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="Foreground" Value="#D9B45B" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsError}" Value="True">
+                            <Setter Property="Foreground" Value="{StaticResource TradeLoss}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+        <DockPanel Visibility="{Binding HasPending, Converter={StaticResource Show}}">
+            <Button DockPanel.Dock="Right" Style="{StaticResource TradeLinkButton}" Content="Anuluj" Command="{Binding CancelPendingCommand}"
+                    ToolTip="Anuluje oczekujące zlecenia wejścia. SL i TP pozycji zostają." AutomationProperties.AutomationId="TradeCancel" />
+            <TextBlock Style="{StaticResource TradeLabelText}" Text="{Binding PendingText}" />
+        </DockPanel>
+
+        <DockPanel Margin="0,2,0,2">
+            <Button DockPanel.Dock="Right" Style="{StaticResource TradeLinkButton}" Click="OnSessionClick" MaxWidth="130"
+                    AutomationProperties.Name="Sesja tradingowa" AutomationProperties.AutomationId="TradeSession"
+                    ToolTip="Sesja tradingowa: nowa, wybór, nazwa, archiwum. Zapisuje się sama i wraca po uruchomieniu aplikacji.">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text=" ▾" Foreground="{StaticResource TradeLabel}" />
+                    <TextBlock Text="{Binding SessionName}" TextTrimming="CharacterEllipsis" />
+                </DockPanel>
+            </Button>
+        <CheckBox Style="{StaticResource TradeCheck}" Content="Zatrzymaj po realizacji" IsChecked="{Binding PauseAfterFill}"
+                  HorizontalAlignment="Left" AutomationProperties.AutomationId="TradePauseAfterFill"
+                  ToolTip="Wstrzymuje symulację po realizacji zlecenia: wejście, SL, TP, zamknięcie. Wyłączone – symulacja idzie dalej." />
+        </DockPanel>
+
+        <!-- ===== Konto ===== -->
+        <Border Style="{StaticResource TradeSeparator}" Margin="0,4,0,6" />
+        <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                <TextBlock Style="{StaticResource TradeLabelText}" Text="Dziś" />
+                <TextBlock Text="{Binding DayText}" Margin="6,0,0,0" FontSize="12" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Foreground" Value="{StaticResource TradeText}" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding DaySign}" Value="1">
+                                    <Setter Property="Foreground" Value="{StaticResource TradeProfit}" />
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding DaySign}" Value="-1">
+                                    <Setter Property="Foreground" Value="{StaticResource TradeLoss}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </StackPanel>
+            <TextBlock Style="{StaticResource TradeLabelText}" Text="Kapitał" />
+            <TextBlock Style="{StaticResource TradeValueText}" Text="{Binding EquityText}" Margin="6,0,0,0" AutomationProperties.AutomationId="TradeEquity" />
+        </DockPanel>
+    </StackPanel>
+</UserControl>

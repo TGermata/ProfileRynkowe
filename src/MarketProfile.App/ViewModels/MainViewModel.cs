@@ -87,6 +87,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             return IsRunning ? StopAsync() : StartAsync();
         });
 
+        TradingPanel = new TradingPanelViewModel(new TradingHost(this));
         _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         _refreshTimer.Tick += (_, _) =>
         {
@@ -108,6 +109,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             OnBroadTimer();
             OnSectorTimer();
             CheckPriceAlerts();
+            TradingPanel.Refresh();
+            SaveTrading();
             UpdateWeakLevels();
         };
 
@@ -1304,6 +1307,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
 
         RefreshSnapshots(); // ostatnie dane na ekran
         IsRunning = false;
+        TradingPanel.Refresh();
+        SaveTrading(force: true);
         PeriodTimerText = string.Empty; // zegar okresu TPO tylko podczas pobierania/odtwarzania danych
         Interlocked.Exchange(ref _lastTickUtcTicks, 0);
     }
@@ -1425,6 +1430,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         Appearance = ChartStyle.Create(newSettings);
         NotifyDisplayOptions();
         OnVixRangeSettingsChanged();
+        OnTradingSettingsChanged();
         OnPropertyChanged(nameof(Settings));
         OnPropertyChanged(nameof(ControlScale));
         OnPropertyChanged(nameof(Instruments));
@@ -1479,7 +1485,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         // Symulacja bez odtwarzania: nowy podgląd (inny instrument – do końca danych, inne ustawienia profili – na czas z pola).
-        if (IsSimulationMode && !IsRunning && (instrumentChanged || rebuild))
+        // Instrument z otwartą pozycją albo zleceniami wraca do swojej sesji tradingowej.
+        if (IsSimulationMode && !IsRunning && (instrumentChanged || rebuild) && !(instrumentChanged && await ResumeActiveTradingAsync()))
         {
             await ShowSimPreviewAsync(!instrumentChanged && TryGetSimStart(out var simTime) ? simTime : null);
         }
@@ -1609,6 +1616,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         _builder?.ProcessTick(tick);
+        TradeTick(sender, tick);
         _recorder?.Record(tick);
 
         // Tick spóźniony (uzupełnianie luki po przerwie w danych) – tylko do profilu i bazy: nie cofa zegara okresu TPO
@@ -1655,6 +1663,7 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
         }
 
         _builder?.ProcessBar(bar);
+        TradeBar(sender, bar);
         TrackAlertPrice(bar.Low, bar.High, bar.Close);
         Interlocked.Exchange(ref _lastTickUtcTicks, bar.Time.AddMinutes(1).UtcTicks);
     }

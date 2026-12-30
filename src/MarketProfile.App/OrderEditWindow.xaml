@@ -1,0 +1,29 @@
+<Window x:Class="MarketProfile.App.OrderEditWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        SizeToContent="WidthAndHeight" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        Background="#1E2229" FocusManager.FocusedElement="{Binding ElementName=PriceBox}">
+    <!-- Dokładna cena i ilość zlecenia (2× klik na etykiecie na wykresie). -->
+    <Window.Resources>
+        <ResourceDictionary Source="Controls/TradingStyles.xaml" />
+    </Window.Resources>
+    <StackPanel Margin="16,12" Width="230">
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition /><ColumnDefinition Width="120" />
+            </Grid.ColumnDefinitions>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="32" /><RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <TextBlock Style="{StaticResource TradeLabelText}" Text="Cena" />
+            <TextBox x:Name="PriceBox" Grid.Column="1" Style="{StaticResource TradeInput}" AutomationProperties.Name="Cena" />
+            <TextBlock x:Name="QuantityLabel" Grid.Row="1" Style="{StaticResource TradeLabelText}" Text="Ilość" />
+            <TextBox x:Name="QuantityBox" Grid.Row="1" Grid.Column="1" Style="{StaticResource TradeInput}" AutomationProperties.Name="Ilość" />
+        </Grid>
+        <TextBlock x:Name="ErrorText" FontSize="11" Height="16" Margin="0,8,0,8" Foreground="{StaticResource TradeLoss}" TextTrimming="CharacterEllipsis" />
+        <UniformGrid Rows="1">
+            <Button Style="{StaticResource TradeButton}" Content="Anuluj" IsCancel="True" Margin="0,0,3,0" />
+            <Button Style="{StaticResource TradeButton}" Content="Zmień" IsDefault="True" Click="OnOkClick" Margin="3,0,0,0" FontWeight="SemiBold" />
+        </UniformGrid>
+    </StackPanel>
+</Window>

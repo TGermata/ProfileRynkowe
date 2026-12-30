@@ -224,6 +224,9 @@ public sealed record AppSettings
     /// <summary>Alarmy dźwiękowe poziomów cenowych (menu „Wyświetlanie”).</summary>
     public PriceAlertsSettings PriceAlerts { get; init; } = new();
 
+    /// <summary>Handel na wirtualnym koncie w symulatorze.</summary>
+    public TradingSettings Trading { get; init; } = new();
+
     /// <summary>Położenie menu „Wyświetlanie” na wykresie TPO.</summary>
     public double DisplayPanelLeft { get; init; } = 12;
 
@@ -429,8 +432,8 @@ public sealed record AppSettings
     /// </summary>
     public bool RequiresRebuild(AppSettings other) =>
         InstrumentSymbol != other.InstrumentSymbol ||
-        // Zmieniono definicję wybranego instrumentu (sesje, tick...); samo „Pobieraj dane” nie przebudowuje profili.
-        !Equals(Instrument with { DownloadData = false }, other.Instrument with { DownloadData = false }) ||
+        // Zmieniono definicję wybranego instrumentu (sesje, tick...); „Pobieraj dane” i koszty handlu nie przebudowują profili.
+        !Equals(ForProfiles(Instrument), ForProfiles(other.Instrument)) ||
         TicksPerRow != other.TicksPerRow || TpoMinutes != other.TpoMinutes ||
         InitialBalancePeriods != other.InitialBalancePeriods || PocTieBreak != other.PocTieBreak ||
         ValueAreaPercent != other.ValueAreaPercent || HistoryDays != other.HistoryDays ||
@@ -438,6 +441,9 @@ public sealed record AppSettings
         LiveSource != other.LiveSource || IbApiPath != other.IbApiPath || IbHost != other.IbHost ||
         IbPort != other.IbPort || IbClientId != other.IbClientId || IbDataType != other.IbDataType ||
         IbWebApiCompete != other.IbWebApiCompete;
+
+    private static Instrument ForProfiles(Instrument i) =>
+        i with { DownloadData = false, PointValue = null, Commission = 0, SlippageTicks = 0 };
 
     /// <summary>
     /// Ile dni historii trzeba wczytać, żeby było co najmniej <see cref="ProfilesOnScreen"/> profili:
@@ -973,6 +979,58 @@ public enum OvernightLevelsMode
 
     /// <summary>Wcale.</summary>
     None,
+}
+
+/// <summary>Handel na wirtualnym koncie: panel, ostatnio użyte wartości, rachunek i limity ryzyka.</summary>
+public sealed record TradingSettings
+{
+    // --- Panel ---
+    public bool ShowPanel { get; init; } = true;
+    public double PanelLeft { get; init; } = 640;
+    public double PanelTop { get; init; } = 40;
+    public bool PanelCollapsed { get; init; }
+
+    /// <summary>Wyniki oraz SL / TP w walucie (false = w punktach).</summary>
+    public bool InCurrency { get; init; }
+
+    // --- Ostatnio użyte zlecenie. Odległości w tickach – pasują do każdego instrumentu. ---
+    public int Quantity { get; init; } = 1;
+    public bool SizeFromRisk { get; init; }
+    public decimal Risk { get; init; } = 500m;
+    public bool StopLossEnabled { get; init; } = true;
+    public int StopLossTicks { get; init; } = 32;
+    public bool TakeProfitEnabled { get; init; } = true;
+    public int TakeProfitTicks { get; init; } = 64;
+
+    /// <summary>Liczba TP nowego zlecenia (1–3); ostatni zamyka resztę pozycji.</summary>
+    public int TakeProfitCount { get; init; } = 1;
+    public int TakeProfit2Ticks { get; init; } = 128;
+    public int TakeProfit3Ticks { get; init; } = 192;
+
+    /// <summary>Część pozycji (w %) zamykana na pierwszym i drugim TP.</summary>
+    public int TakeProfitShare { get; init; } = 50;
+    public int TakeProfit2Share { get; init; } = 25;
+
+    // --- Rachunek ---
+    public decimal InitialCapital { get; init; } = 50_000m;
+
+    /// <summary>Limit realizowany już przy dotknięciu poziomu (false = dopiero po jego przejściu).</summary>
+    public bool FillLimitOnTouch { get; init; }
+
+    /// <summary>
+    /// Odtwarzanie wstrzymuje się po realizacji zlecenia (przełącznik na panelu). Nowa nazwa pola – dawne „PauseOnFill”
+    /// było domyślnie włączone i zostało w zapisanych ustawieniach.
+    /// </summary>
+    public bool PauseAfterFill { get; init; }
+
+    /// <summary>Dźwięk realizacji zlecenia.</summary>
+    public bool Sounds { get; init; } = true;
+
+    // --- Limity ryzyka (null = bez limitu) ---
+    public int? MaxPosition { get; init; }
+    public decimal? MaxDailyLoss { get; init; }
+    public int? MaxTradesPerDay { get; init; }
+    public bool RequireStopLoss { get; init; }
 }
 
 /// <summary>Globalne przełączniki alarmów dźwiękowych poziomów cenowych.</summary>

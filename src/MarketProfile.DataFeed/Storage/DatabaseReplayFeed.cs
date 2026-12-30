@@ -34,6 +34,7 @@ public sealed class DatabaseReplayFeed : IMarketDataFeed
     private Task? _liveTask;
 
     private volatile bool _paused;
+    private bool _haltRequested;      // pauza na bieżącym zdarzeniu (tylko wątek pętli)
     private long _speedBits;          // prędkość (double) zapisana jako bity – bezpieczny odczyt/zapis z różnych wątków
     private long _pendingStepTicks;   // zlecone przesunięcie czasu (w tickach .NET), wykonywane przez pętlę
     private long _pendingSeekTicks;   // zlecony przeskok do momentu (UTC, w tickach .NET); 0 = brak
@@ -132,6 +133,24 @@ public sealed class DatabaseReplayFeed : IMarketDataFeed
 
     /// <summary>Wstrzymuje odtwarzanie (zegar symulacji stoi).</summary>
     public void Pause() => _paused = true;
+
+    /// <summary>
+    /// Pauza zaraz po zdarzeniu, które właśnie jest oddawane (np. realizacja zlecenia) – wywoływać z obsługi
+    /// <see cref="TickReceived"/> / <see cref="BarReceived"/>. Zwykła <see cref="Pause"/> oddałaby jeszcze resztę odcinka czasu,
+    /// przy dużej prędkości nawet ponad minutę danych. W pauzie (ręczny krok, przeskok) nic nie zmienia.
+    /// </summary>
+    /// <returns>True, gdy odtwarzanie zostało wstrzymane.</returns>
+    public bool PauseAfterCurrent()
+    {
+        if (_paused)
+        {
+            return false;
+        }
+
+        _haltRequested = true;
+        _paused = true;
+        return true;
+    }
 
     /// <summary>Wznawia odtwarzanie.</summary>
     public void Resume() => _paused = false;
@@ -296,6 +315,12 @@ public sealed class DatabaseReplayFeed : IMarketDataFeed
                 }
 
                 hasItem = items.MoveNext();
+                if (_haltRequested)
+                {
+                    _haltRequested = false;
+                    simNow = item.Time; // zegar wraca do chwili zdarzenia – reszta odcinka czeka na wznowienie
+                    break;
+                }
             }
 
             // Pierwsze przejście oddało cały odcinek do momentu startu – bieżący profil jest gotowy do pokazania.

@@ -59,6 +59,13 @@ public sealed class SettingsViewModel : ObservableObject
         TempoInStatusBar = settings.TempoInStatusBar;
         TestDataDays = ToText(settings.TestDataDays);
         PriceAlertLoopMinutes = ToText(settings.PriceAlerts.LoopMinutes);
+        TradingCapital = settings.Trading.InitialCapital.ToString(CultureInfo.InvariantCulture);
+        TradingLimitOnTouch = settings.Trading.FillLimitOnTouch;
+        TradingSounds = settings.Trading.Sounds;
+        TradingMaxPosition = settings.Trading.MaxPosition?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+        TradingMaxDailyLoss = settings.Trading.MaxDailyLoss?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+        TradingMaxTrades = settings.Trading.MaxTradesPerDay?.ToString(CultureInfo.InvariantCulture) ?? string.Empty;
+        TradingRequireStop = settings.Trading.RequireStopLoss;
         BackgroundHistoryDays = ToText(settings.BackgroundHistoryDays);
         BackgroundTickDays = ToText(settings.BackgroundTickDays);
         TickRetentionDays = ToText(settings.TickRetentionDays);
@@ -405,6 +412,34 @@ public sealed class SettingsViewModel : ObservableObject
 
     /// <summary>Poziomy alarmowe: po ilu minutach dźwięk w pętli kończy się sam.</summary>
     public string PriceAlertLoopMinutes { get; set; } = string.Empty;
+
+    // --- Handel na wirtualnym koncie ---
+    public string TradingCapital { get; set; } = string.Empty;
+    public bool TradingLimitOnTouch { get; set; }
+    public bool TradingSounds { get; set; }
+    public string TradingMaxPosition { get; set; } = string.Empty;
+    public string TradingMaxDailyLoss { get; set; } = string.Empty;
+    public string TradingMaxTrades { get; set; } = string.Empty;
+    public bool TradingRequireStop { get; set; }
+
+    /// <summary>Kwota większa od 0; puste pole = null (dozwolone, gdy <paramref name="optional"/>).</summary>
+    private static bool TryParseAmount(string? text, bool optional, out decimal? value)
+    {
+        value = null;
+        var clean = string.Concat((text ?? string.Empty).Where(c => !char.IsWhiteSpace(c))).Replace(',', '.');
+        if (clean.Length == 0)
+        {
+            return optional;
+        }
+
+        if (!decimal.TryParse(clean, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var number) || number is <= 0 or > 1_000_000_000m)
+        {
+            return false;
+        }
+
+        value = number;
+        return true;
+    }
 
     public string CalendarLoopSeconds { get; set; } = string.Empty;
     public int CalendarAlarmMinImportance { get; set; }
@@ -2202,6 +2237,18 @@ public sealed class SettingsViewModel : ObservableObject
             return Fail("Poziomy alarmowe: czas dźwięku w pętli podaj w minutach od 1 do 120.");
         }
 
+        if (!TryParseAmount(TradingCapital, optional: false, out var tradingCapital))
+        {
+            return Fail("Handel: kapitał początkowy musi być liczbą większą od 0.");
+        }
+
+        if (!TryParseAmount(TradingMaxPosition, optional: true, out var maxPosition) || maxPosition % 1 is not (null or 0) || maxPosition > 100_000 ||
+            !TryParseAmount(TradingMaxTrades, optional: true, out var maxTrades) || maxTrades % 1 is not (null or 0) || maxTrades > 100_000 ||
+            !TryParseAmount(TradingMaxDailyLoss, optional: true, out var maxDailyLoss))
+        {
+            return Fail("Handel: limity ryzyka podaj jako liczby większe od 0 albo zostaw puste.");
+        }
+
         // Wybrany instrument zostaje, chyba że został usunięty – wtedy pierwszy z listy.
         var selectedSymbol = instruments.Any(i => i.Symbol == _original.InstrumentSymbol)
             ? _original.InstrumentSymbol
@@ -2354,6 +2401,16 @@ public sealed class SettingsViewModel : ObservableObject
             Calendar = calendar,
             Fundamentals = _original.Fundamentals with { SecUserAgent = SecUserAgent.Trim(), EarningsToCalendar = SecEarningsToCalendar },
             PriceAlerts = _original.PriceAlerts with { LoopMinutes = alertLoopMinutes },
+            Trading = _original.Trading with
+            {
+                InitialCapital = tradingCapital!.Value,
+                FillLimitOnTouch = TradingLimitOnTouch,
+                Sounds = TradingSounds,
+                MaxPosition = (int?)maxPosition,
+                MaxDailyLoss = maxDailyLoss,
+                MaxTradesPerDay = (int?)maxTrades,
+                RequireStopLoss = TradingRequireStop,
+            },
             BroadMarketSymbol = broadInstrument.Symbol,
             ShowSectorStrip = ShowSectorStrip,
             SectorWeights = sectorWeights,

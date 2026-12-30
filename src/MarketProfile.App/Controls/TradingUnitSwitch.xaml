@@ -1,0 +1,14 @@
+<UserControl x:Class="MarketProfile.App.Controls.TradingUnitSwitch"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Przełącznik jednostki w nagłówku panelu „Handel”: punkty albo waluta. -->
+    <UserControl.Resources>
+        <ResourceDictionary Source="TradingStyles.xaml" />
+    </UserControl.Resources>
+    <Border Style="{StaticResource TradeSegments}" Padding="1" Margin="8,3,0,1" ToolTip="Jednostka wyniku oraz SL i TP">
+        <StackPanel Orientation="Horizontal">
+            <RadioButton Style="{StaticResource TradeSegment}" Height="18" Content="pkt" IsChecked="{Binding InPoints}" />
+            <RadioButton Style="{StaticResource TradeSegment}" Height="18" Content="{Binding Currency}" IsChecked="{Binding InCurrency}" />
+        </StackPanel>
+    </Border>
+</UserControl>

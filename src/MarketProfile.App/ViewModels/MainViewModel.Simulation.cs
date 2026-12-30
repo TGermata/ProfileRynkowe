@@ -92,6 +92,7 @@ public sealed partial class MainViewModel
             OnPropertyChanged(nameof(IsSimulationMode));
             OnPropertyChanged(nameof(IsLiveMode));
             NotifyDataSource();
+            NotifyTradingMode();
             OnPropertyChanged(nameof(StartStopText));
             OnPropertyChanged(nameof(ShowStartStop));
             RunSafely(SwitchModeAsync(value), "Nie udało się przełączyć trybu");
@@ -209,6 +210,18 @@ public sealed partial class MainViewModel
         if (point is null && _settings.SimResumeSymbol == symbol && _settings.ParseSimResumeAt() is { } saved)
         {
             point = new SimResumePoint(symbol, saved, _settings.SimResumeLoaded, Origin: null); // po ponownym uruchomieniu aplikacji
+        }
+
+        if (TradingAtDataEnd() is not null && point is not { Loaded: false })
+        {
+            await ShowSimPreviewAsync(null); // konto doszło do końca danych – starszy czas z ustawień by je cofnął
+            return true;
+        }
+
+        // Konto z transakcjami albo zleceniami decyduje o czasie; podgląd innego dnia zostaje, gdy nic nie jest otwarte.
+        if (AccountTime(onlyActive: point is { Loaded: false }) is { } accountTime)
+        {
+            point = new SimResumePoint(symbol, accountTime, Loaded: true, point?.Symbol == symbol ? point.Origin : null);
         }
 
         if (point is null || point.Symbol != symbol ||
@@ -596,6 +609,18 @@ public sealed partial class MainViewModel
             return false;
         }
 
+        switch (ConfirmTradingJump(start, fromPreview: true))
+        {
+            case TradingJump.Cancel:
+                return false;
+            case TradingJump.ReturnToSession when AccountTime(onlyActive: false) is { } accountTime:
+                start = accountTime;
+                ShowSimTime(start);
+                FitRequested?.Invoke();
+                break;
+        }
+
+        start = ExactTradingTime(start); // pole ma pełne minuty – konto nie może się cofnąć o ułamek minuty
         var task = _simLoadTask = LoadAndShowAsync();
         try
         {
@@ -731,12 +756,16 @@ public sealed partial class MainViewModel
             return;
         }
 
+        SimFeed?.Pause();
+        IsSimPlaying = false;
+        if (ConfirmTradingJump(target, fromPreview: false) == TradingJump.Cancel)
+        {
+            return;
+        }
+
         _simNavigating = true;
         try
         {
-            SimFeed?.Pause();
-            IsSimPlaying = false;
-
             // Od razu chowamy wszystko po tym momencie, potem dokładny stan (ticki do tej chwili) bez czyszczenia wykresu.
             SetViewCutoff(target);
             SimulationStartFocusRequested?.Invoke();
@@ -769,6 +798,8 @@ public sealed partial class MainViewModel
         {
             return false; // brak danych – ostrzeżenie w polu informacji
         }
+
+        await SyncTradingAsync(start); // wirtualne konto do tej samej chwili: wstecz – cofnięcie, w przód – rozliczenie odcinka
 
         // Bieżący profil (sesja, w której jest start) – w całości z ticków z bazy; wcześniejsze profile – ze świec 1-min.
         var ticksFrom = SessionBoundaries.CurrentSessionStart(_settings.ToProfileSettings(), start);
@@ -999,7 +1030,11 @@ public sealed partial class MainViewModel
 
         if (SimFeed is not { } feed)
         {
-            await LoadSimulationAsync(target, paused: true);
+            if (ConfirmTradingJump(target, fromPreview: false) != TradingJump.Cancel)
+            {
+                await LoadSimulationAsync(target, paused: true);
+            }
+
             return;
         }
 
@@ -1009,6 +1044,18 @@ public sealed partial class MainViewModel
         {
             feed.Pause();
             var now = feed.CurrentTime;
+            if (ConfirmTradingJump(target, fromPreview: false) == TradingJump.Cancel)
+            {
+                ShowSimTime(now);
+                IsSimPlaying = wasPlaying;
+                if (wasPlaying)
+                {
+                    feed.Resume();
+                }
+
+                return;
+            }
+
             var steps = TimeSteps.Between(now, target, TimeSpan.FromMinutes(_settings.TpoMinutes), SimAnimationMaxFrames);
 
             if (target > now && !animate)
@@ -1286,7 +1333,9 @@ public sealed partial class MainViewModel
     /// Zegar symulacji – zdarzenie z wątku odtwarzania przekazujemy do wątku okna.
     /// Komunikaty od już zatrzymanej symulacji (spóźnione) są pomijane.
     /// </summary>
-    private void OnSimTimeChanged(object? sender, DateTimeOffset time) =>
+    private void OnSimTimeChanged(object? sender, DateTimeOffset time)
+    {
+        TradeClock(sender, time);
         System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
         {
             if (ReferenceEquals(sender, _feed) && !_simNavigating)
@@ -1294,6 +1343,7 @@ public sealed partial class MainViewModel
                 ShowSimTime(time);
             }
         });
+    }
 
     /// <summary>
     /// Pokazuje czas symulacji: zegar (z sekundami) oraz pole daty i godziny – czas aktualnie rysowanego TPO
@@ -1334,6 +1384,7 @@ public sealed partial class MainViewModel
                 await StopAsync();
                 Hint("Symulacja zakończona – koniec danych w bazie");
                 _loadedSimStart = null;
+                OfferCloseAtEnd();
             }
             catch (Exception ex)
             {

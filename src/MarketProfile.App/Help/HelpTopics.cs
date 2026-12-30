@@ -40,6 +40,7 @@ public static class HelpTopics
     public const string GroupOpen = "3. Otwarcie dnia";
     public const string GroupRelations = "4. Relacje z poprzednim dniem";
     public const string GroupTrend = "5. Trend i typy dnia";
+    public const string GroupTrading = "6. Handel w symulatorze";
 
     public static IReadOnlyList<HelpTopic> All { get; } =
     [
@@ -333,5 +334,42 @@ public static class HelpTopics
             "ceny, np. do minimum dnia; 2× klik na pasku – powrót na bieżącą cenę. Położenie jest zapamiętywane. VIX na żywo z IB " +
             "(osobne połączenie, Client ID główny + 9); bez notowań – ostatnie zamknięcie świecy VIX z bazy (w symulacji – " +
             "z czasu symulacji). Włączenie, kolor, szerokość i krycie: Ustawienia → Profile → Linie i znaczniki."),
+
+        // ---------------------------------------------------------------- 6. Handel w symulatorze
+        new(GroupTrading, "", "Paper trading", "Wirtualne konto",
+            "Paper trading executes orders against replayed market data, without real money. Results depend on the fill assumptions: " +
+            "slippage, commission and how limit orders are filled.",
+            "Handel na wirtualnym koncie: zlecenia realizują się na odtwarzanych danych, bez prawdziwych pieniędzy. Wynik zależy od " +
+            "założeń realizacji: poślizgu, prowizji i sposobu wypełniania zleceń limit.",
+            "Panel „Handel” (tylko symulacja, menu Wyświetlanie → Opisy). Każde wejście to osobna pozycja z własnym wynikiem, SL i TP; można mieć " +
+            "ich wiele naraz, także long i short. Na liście każdą zamkniesz w całości (✕), w połowie (½) albo odwrócisz (⇄). Zlecenie rynkowe realizuje się po pierwszej cenie po złożeniu, " +
+            "stop – po cenie rynku (także po luce), oba z poślizgiem; limit – gdy cena przejdzie poziom. W minucie, dla której baza ma " +
+            "tylko świecę, przy SL i TP w jej zakresie liczy się SL. Cofnięcie symulacji cofa też konto, a skok w przód rozlicza pominięty " +
+            "odcinek. Po realizacji symulacja idzie dalej; pole „Zatrzymaj po realizacji” na panelu ją wstrzymuje. Wartość punktu, prowizja i poślizg: Ustawienia → Instrumenty; kapitał " +
+            "i limity ryzyka: Ustawienia → Handel.\n\nSesja (nazwa na dole panelu) zapisuje się na bieżąco i po uruchomieniu aplikacji wraca " +
+            "z pozycjami, zleceniami i czasem symulacji. Menu pod nazwą: nowa sesja, wybór, zmiana nazwy, archiwum. Przejście na inny dzień, " +
+            "które cofnęłoby wyniki, najpierw pyta. Dane do własnej analizy: data\\simulation.db, tabela trades (wiersze z undone_at IS NULL).",
+            "trading_sessions, trading_events, trades"),
+
+        new(GroupTrading, "", "Orders on the chart", "Zlecenia na wykresie",
+            "The position and working orders are drawn as horizontal lines that can be dragged to a new price.",
+            "Pozycja i zlecenia są liniami na wykresie. Poziom zmienia się przeciągnięciem linii, bez wpisywania ceny.",
+            "Przeciągnij linię SL, TP albo zlecenia – zmiana ceny co tick; oczekujące zlecenie zabiera ze sobą swoje SL i TP. Uchwyt „SL” / " +
+            "„TP” na etykiecie pozycji: przeciągnięcie tworzy poziom na wybranej cenie, kliknięcie – w odległości z panelu. ✕ anuluje zlecenie, a na " +
+            "pozycji zamyka ją po rynku. 2× klik na etykiecie – dokładna cena i ilość. Esc przerywa przeciąganie. Prawy przycisk → „Handel”: " +
+            "zlecenie, SL albo TP na klikniętej cenie lub na poziomie profilu (POC, VAH, VAL, IBH, IBL, High, Low, HB). Strzałki ▲▼ na " +
+            "profilach to realizacje, a przerywana linia łączy wejście z wyjściem. Przy kilku pozycjach etykiety mają numer z panelu, np. „#2 SL”.\n\n" +
+            "Skróty (po kliknięciu wykresu, przy widocznym panelu): Shift+B – kup, Shift+S – sprzedaj (oba po rynku, z ilością, SL i TP z panelu), " +
+            "Shift+E – break even wszystkich pozycji, które są na plusie wystarczająco, Shift+X – zamknij wszystkie pozycje.\n\n" +
+            "Kilka TP: „+ Dodaj TP” na panelu (najwyżej 3). Każdy zamyka podany procent pozycji, ostatni – resztę, a SL zmniejsza się razem " +
+            "z pozycją. Po wejściu każdy TP jest osobną linią, którą można przesunąć, np. na POC i VAH."),
+
+        new(GroupTrading, "BE", "Break even", "Break even – strata = 0",
+            "Moving the stop loss to the price at which the trade closes without a loss, costs included.",
+            "Przesunięcie stop lossa na cenę, przy której transakcja kończy się bez straty, razem z kosztami.",
+            "Przycisk obejmuje wszystkie otwarte pozycje jednego kierunku (long i short mają osobne): ich stop lossy idą na wspólny poziom, przy " +
+            "którym łączny wynik = 0, czyli średnią cenę wejść powiększoną (long) albo pomniejszoną (short) o prowizję " +
+            "i poślizg. Stop ustawiony korzystniej zostaje, a pozycja bez stopa dostaje nowy. Gdy cena nie doszła jeszcze do tego " +
+            "poziomu, przycisk pokazuje, ile brakuje. Luka cenowa przez stop nadal może dać stratę."),
     ];
 }

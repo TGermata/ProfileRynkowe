@@ -29,6 +29,10 @@ public partial class MainWindow : Window
         Chart.DeleteAllLinesRequested += ConfirmDeleteAllLines;
         Chart.DeleteCrossedLinesRequested += ConfirmDeleteCrossedLines;
         Chart.LineMoved += _viewModel.MoveLine;
+        _viewModel.AskChoice = (title, text, options) => PromptWindow.Choose(this, title, text, options);
+        _viewModel.AskText = (title, value) => PromptWindow.Text(this, title, value);
+        Chart.EditTradeLineRequested += (line, name, price, quantity) => new OrderEditWindow(name, price, quantity,
+            _viewModel.Settings.Instrument.TickSize, (p, q) => _viewModel.TradingPanel.MoveLine(line, p, q)) { Owner = this }.ShowDialog();
         Chart.VixRangeMoved += _viewModel.MoveVixRange;
         Chart.LineCopied += _viewModel.AddLine;
         Chart.SplitRequested += _viewModel.SplitProfile;
@@ -57,6 +61,8 @@ public partial class MainWindow : Window
         DisplayPanel.PositionCommitted += _viewModel.SaveDisplayPanelPosition;
         OpeningPanel.MoveTo(_viewModel.Settings.OpeningPanelLeft, _viewModel.Settings.OpeningPanelTop);
         OpeningPanel.PositionCommitted += _viewModel.SaveOpeningPanelPosition;
+        TradingFloat.MoveTo(_viewModel.Settings.Trading.PanelLeft, _viewModel.Settings.Trading.PanelTop);
+        TradingFloat.PositionCommitted += _viewModel.SaveTradingPanelPosition;
 
         // Zakładki w osobnych oknach (kilka monitorów): obsługa nagłówków i układ okien z ostatniego uruchomienia.
         InitializeDetachableTabs();

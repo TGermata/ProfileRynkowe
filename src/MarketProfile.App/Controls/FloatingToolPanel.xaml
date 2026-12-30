@@ -32,6 +32,7 @@
                         </ControlTemplate>
                     </ToggleButton.Template>
                 </ToggleButton>
+                <ContentPresenter DockPanel.Dock="Right" Content="{Binding HeaderTools, ElementName=Root}" Cursor="Arrow" VerticalAlignment="Center" />
                 <TextBlock Text="{Binding Title, ElementName=Root}" Foreground="#9AA2AE" FontSize="11"
                            VerticalAlignment="Center" Margin="6,2,0,2" />
             </DockPanel>

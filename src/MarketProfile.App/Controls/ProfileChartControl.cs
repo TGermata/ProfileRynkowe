@@ -1931,6 +1931,11 @@ public sealed partial class ProfileChartControl : FrameworkElement
     {
         Focus();
         var position = e.GetPosition(this);
+        if (TryStartTradeDrag(position, e.ClickCount))
+        {
+            return; // zlecenia wirtualnego konta – przed liniami cenowymi
+        }
+
         if (TryStartVixDrag(position, e.ClickCount))
         {
             return; // pasek VIX/16 – przeciąganie albo powrót na cenę
@@ -1977,7 +1982,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
     {
         var position = e.GetPosition(this);
         TrackCursor(position);
-        if (TrackVixDrag(position) || TrackRuler(position))
+        if (TrackTradeDrag(position) || TrackVixDrag(position) || TrackRuler(position))
         {
             return;
         }
@@ -1987,7 +1992,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
             // Bez przeciągania – zmieniamy kursor nad odblokowaną linią, żeby było widać, że można ją złapać.
             // Z Ctrl – nad każdą linią (kopiować można też zablokowaną).
             var ctrl = Keyboard.Modifiers.HasFlag(ModifierKeys.Control);
-            Cursor = HitTestLine(position) is { } hover && (ctrl || !hover.IsLocked) ? Cursors.SizeNS
+            Cursor = TradeHoverCursor(position) is { } trade ? trade : HitTestLine(position) is { } hover && (ctrl || !hover.IsLocked) ? Cursors.SizeNS
                 : VixHoverCursor(position) ?? (CrosshairEnabled || RulerEnabled ? Cursors.Cross : null);
             return;
         }
@@ -2012,7 +2017,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
     {
-        if (EndVixDrag() || EndRuler())
+        if (EndTradeDrag(e.GetPosition(this)) || EndVixDrag() || EndRuler())
         {
             return;
         }
@@ -2046,6 +2051,12 @@ public sealed partial class ProfileChartControl : FrameworkElement
 
         var position = e.GetPosition(this);
         var menu = new ContextMenu { PlacementTarget = this };
+        if (AddTradeLineMenu(menu, position))
+        {
+            menu.IsOpen = true;
+            e.Handled = true;
+            return;
+        }
 
         if (HitTestLine(position) is { } line)
         {
@@ -2155,6 +2166,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
 
         // Linijki – usunięcie tej pod kursorem albo wszystkich (na górze menu).
         AddRulerMenuItems(menu, position);
+        AddTradeMenu(menu, position);
 
         // Dźwięk zbliżającego się wydarzenia gra w kółko – wyciszenie na górze menu.
         if (EventBands is { SoundLooping: true })
@@ -2184,9 +2196,15 @@ public sealed partial class ProfileChartControl : FrameworkElement
         e.Handled = true;
     }
 
-    /// <summary>Klawisze: + przybliż, − oddal, 0 dopasuj (do liczby profili z paska narzędzi).</summary>
+    /// <summary>Klawisze: + przybliż, − oddal, 0 dopasuj (do liczby profili z paska narzędzi); Shift + litera – handel.</summary>
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (TryTradeShortcut(e))
+        {
+            e.Handled = true;
+            return;
+        }
+
         switch (e.Key)
         {
             case Key.Add or Key.OemPlus:
@@ -2210,7 +2228,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
                 e.Handled = true;
                 break;
             case Key.Escape:
-                e.Handled = ClearMeasure(); // przerywa rysowanie albo usuwa pomiar linijki
+                e.Handled = CancelTradeDrag() || ClearMeasure(); // przerywa rysowanie albo usuwa pomiar linijki
                 break;
             case Key.Enter:
                 e.Handled = PinMeasure(); // pomiar linijki zostaje na wykresie

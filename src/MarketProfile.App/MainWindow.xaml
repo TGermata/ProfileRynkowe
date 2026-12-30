@@ -535,7 +535,7 @@
                                     <TextBlock Text="&#xE76B;" FontFamily="Segoe MDL2 Assets" />
                                 </Button>
                                 <!-- Jeden przycisk: ▶ (odtwarzaj) ↔ ⏸ (pauza) – zmienia się po każdym naciśnięciu. -->
-                                <Button Command="{Binding SimPlayPauseCommand}">
+                                <Button Command="{Binding SimPlayPauseCommand}" AutomationProperties.AutomationId="SimPlayPause">
                                     <Button.Style>
                                         <Style TargetType="Button" BasedOn="{StaticResource SimButton}">
                                             <Setter Property="Content" Value="▶" />
@@ -647,7 +647,7 @@
                                                           PeriodTimerText="{Binding PeriodTimerText}"
                                                           TempoValue="{Binding TempoValue}"
                                                           TempoActive="{Binding TempoActive}"
-                                                          SimulationMenu="{Binding IsSimulationMode}"
+                                                          SimulationMenu="{Binding IsSimulationMode}" Trading="{Binding TradingPanel.Overlay}"
                                                           TempoStateText="{Binding TempoStateLabel}"
                                                           VixRange="{Binding VixRangeStyle}" VixValue="{Binding VixValue}" VixSourceText="{Binding VixSourceText}"
                                                           VixRangePrice="{Binding VixRangePrice}"
@@ -726,6 +726,21 @@
                                     </controls:FloatingToolPanel.Tools>
                                 </controls:FloatingToolPanel>
 
+                                <!-- Handel na wirtualnym koncie (tylko symulacja). Przesuwany za nagłówek, zwijany strzałką. -->
+                                <controls:FloatingToolPanel x:Name="TradingFloat" Title="{Binding TradingPanel.Title}" Panel.ZIndex="1"
+                                                            IsCollapsed="{Binding TradingPanelCollapsed}"
+                                                            Visibility="{Binding TradingPanelVisible, Converter={StaticResource BoolToVisibility}}">
+                                    <controls:FloatingToolPanel.LayoutTransform>
+                                        <ScaleTransform ScaleX="{Binding ControlScale}" ScaleY="{Binding ControlScale}" />
+                                    </controls:FloatingToolPanel.LayoutTransform>
+                                    <controls:FloatingToolPanel.HeaderTools>
+                                        <controls:TradingUnitSwitch DataContext="{Binding TradingPanel}" />
+                                    </controls:FloatingToolPanel.HeaderTools>
+                                    <controls:FloatingToolPanel.Tools>
+                                        <controls:TradingPanel DataContext="{Binding TradingPanel}" />
+                                    </controls:FloatingToolPanel.Tools>
+                                </controls:FloatingToolPanel>
+
                                 <!-- Menu „Wyświetlanie”: co ma być na wykresie. Przesuwane za nagłówek, zwijane strzałką. -->
                                 <controls:FloatingToolPanel x:Name="DisplayPanel" Title="⠿ Wyświetlanie" IsCollapsed="{Binding DisplayPanelCollapsed}">
                                     <controls:FloatingToolPanel.Tools>
@@ -790,6 +805,8 @@
                                                     </StackPanel>
                                                     <StackPanel Style="{StaticResource MenuColumn}">
                                                         <TextBlock Text="Na profilu" Style="{StaticResource MenuGroup}" />
+                                                        <CheckBox Content="Panel handlu (symulacja)" IsChecked="{Binding ShowTradingPanel}"
+                                                                  ToolTip="Handel na wirtualnym koncie w symulatorze: zlecenia, SL / TP, break even" />
                                                         <CheckBox Content="Karta otwarcia" IsChecked="{Binding ShowOpeningCard}"
                                                                   ToolTip="Przy nowym profilu (symulacja i na żywo): otwarcie vs VA poprz. dnia, GAP, inwentarz, noc, HB, typ otwarcia" />
                                                         <CheckBox Content="Opis pod profilem" IsChecked="{Binding ShowNoteText}"

@@ -111,6 +111,61 @@ public sealed record Instrument
     /// </summary>
     public decimal RoundLevelStep { get; init; } = 100m;
 
+    // --- Handel na wirtualnym koncie ---
+
+    /// <summary>
+    /// Ile waluty wart jest 1 punkt ceny na 1 kontrakcie (ES: 50). Null = wartość domyślna symbolu
+    /// (<see cref="DefaultPointValue"/>).
+    /// </summary>
+    public decimal? PointValue { get; init; }
+
+    /// <summary>Prowizja za kontrakt (akcję) i stronę transakcji, w walucie instrumentu.</summary>
+    public decimal Commission { get; init; }
+
+    /// <summary>Poślizg zleceń rynkowych i stop w tickach.</summary>
+    public int SlippageTicks { get; init; } = 1;
+
+    /// <summary>Wartość punktu w użyciu; null = nieznana (nieznany kontrakt futures) – handel wymaga wpisania jej w ustawieniach.</summary>
+    [JsonIgnore]
+    public decimal? EffectivePointValue => PointValue ?? (Type == InstrumentType.Future ? DefaultPointValue(Symbol) : 1m);
+
+    /// <summary>Wartość punktu popularnych kontraktów futures; null = nieznana.</summary>
+    public static decimal? DefaultPointValue(string symbol) => symbol.ToUpperInvariant() switch
+    {
+        "ES" or "RTY" => 50m,
+        "NQ" => 20m,
+        "YM" or "MES" or "M2K" => 5m,
+        "MNQ" => 2m,
+        "MYM" => 0.5m,
+        "CL" => 1_000m,
+        "GC" => 100m,
+        "6E" => 125_000m,
+        "FDAX" => 25m,
+        "FESX" => 10m,
+        _ => null,
+    };
+
+    /// <summary>
+    /// Data handlowa danej chwili: sesja nocna zaczynająca się po zamknięciu dnia należy do następnego dnia,
+    /// a weekend – do poniedziałku.
+    /// </summary>
+    public DateOnly TradingDateOf(DateTimeOffset time)
+    {
+        var local = TimeZoneInfo.ConvertTime(time, TimeZone).DateTime;
+        var date = DateOnly.FromDateTime(local);
+        if (HasNightSession && NightStart >= DayEnd && TimeOnly.FromDateTime(local) >= NightStart)
+        {
+            date = date.AddDays(1);
+        }
+
+        return date.DayOfWeek switch
+        {
+            DayOfWeek.Saturday => date.AddDays(2),
+            DayOfWeek.Sunday => date.AddDays(1),
+            _ => date,
+        };
+    }
+
     /// <summary>
     /// Czy po połączeniu z brokerem pobierać w tle historię tego instrumentu do lokalnej bazy
     /// (do późniejszych symulacji) – także wtedy, gdy nie jest on pokazany na wykresie.

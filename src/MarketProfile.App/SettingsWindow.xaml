@@ -264,6 +264,36 @@
                                 </Grid>
                             </GroupBox>
 
+                            <GroupBox Header="Handel na wirtualnym koncie">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" SharedSizeGroup="InstrLabel" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+                                    <Grid.RowDefinitions>
+                                        <RowDefinition /><RowDefinition /><RowDefinition />
+                                    </Grid.RowDefinitions>
+
+                                    <TextBlock Grid.Row="0" Text="Wartość punktu" />
+                                    <StackPanel Grid.Row="0" Grid.Column="1" Orientation="Horizontal">
+                                        <TextBox Text="{Binding PointValue}" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="w walucie na 1 kontrakt; puste = domyślna (ES 50, NQ 20, akcje 1)" />
+                                    </StackPanel>
+
+                                    <TextBlock Grid.Row="1" Text="Prowizja" />
+                                    <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
+                                        <TextBox Text="{Binding Commission}" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="za kontrakt i stronę (osobno wejście i wyjście)" />
+                                    </StackPanel>
+
+                                    <TextBlock Grid.Row="2" Text="Poślizg (ticki)" />
+                                    <StackPanel Grid.Row="2" Grid.Column="1" Orientation="Horizontal">
+                                        <TextBox Text="{Binding SlippageTicks}" Width="50" />
+                                        <TextBlock Style="{StaticResource Hint}" Text="zlecenia rynkowe i stop realizują się o tyle gorzej" />
+                                    </StackPanel>
+                                </Grid>
+                            </GroupBox>
+
                             <GroupBox Header="Słabe poziomy (WEAK) – progi w wierszach TPO">
                                 <StackPanel>
                                     <Grid>
@@ -1531,6 +1561,47 @@
                                 </StackPanel>
                                 <TextBlock Style="{StaticResource Hint}"
                                            Text="Dotyczy wydarzeń od wybranej wagi; dźwięk w kółko korzysta z tego samego dźwięku i wymaga włączonego „Dźwięku i komunikatu”. W symulacji – według czasu symulacji. Dźwięki aplikacji (pakiety Kenney, CC0) i własne pliki są w folderze dźwięków (data\sounds obok bazy danych)." />
+                            </StackPanel>
+                        </GroupBox>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <TabItem Header="  Handel  " Padding="10,5">
+                <ScrollViewer>
+                    <StackPanel>
+                        <GroupBox Header="Wirtualne konto (symulacja)">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Kapitał początkowy" Width="190" />
+                                    <TextBox Text="{Binding TradingCapital}" Width="90" />
+                                    <TextBlock Style="{StaticResource Hint}" Text="w walucie instrumentu; dotyczy nowych sesji" />
+                                </StackPanel>
+                                <CheckBox Content="Zlecenie limit realizuj już przy dotknięciu poziomu" IsChecked="{Binding TradingLimitOnTouch}"
+                                          ToolTip="Wyłączone: dopiero gdy cena przejdzie poziom – ostrożniej, bo przy samym dotknięciu nie wiadomo, czy zlecenie doczekałoby się realizacji" />
+                                <CheckBox Content="Dźwięk po realizacji zlecenia" IsChecked="{Binding TradingSounds}" />
+                                <TextBlock Style="{StaticResource Hint}"
+                                           Text="Wartość punktu, prowizję i poślizg ustawiasz osobno dla instrumentu: zakładka Instrumenty." />
+                            </StackPanel>
+                        </GroupBox>
+                        <GroupBox Header="Limity ryzyka (puste = bez limitu)">
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Największa pozycja" Width="190" />
+                                    <TextBox Text="{Binding TradingMaxPosition}" Width="90" />
+                                    <TextBlock Style="{StaticResource Hint}" Text="kontraktów" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Strata dzienna" Width="190" />
+                                    <TextBox Text="{Binding TradingMaxDailyLoss}" Width="90" />
+                                    <TextBlock Style="{StaticResource Hint}" Text="w walucie, razem z otwartą pozycją" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="Transakcje dziennie" Width="190" />
+                                    <TextBox Text="{Binding TradingMaxTrades}" Width="90" />
+                                </StackPanel>
+                                <CheckBox Content="Wejście tylko ze stop lossem" IsChecked="{Binding TradingRequireStop}" />
+                                <TextBlock Style="{StaticResource Hint}" Text="Limit blokuje nowe wejścia. Pozycję można zamknąć zawsze." />
                             </StackPanel>
                         </GroupBox>
                     </StackPanel>
