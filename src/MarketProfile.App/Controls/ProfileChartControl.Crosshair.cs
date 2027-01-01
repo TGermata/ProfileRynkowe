@@ -38,6 +38,11 @@ public sealed partial class ProfileChartControl
         base.OnMouseLeave(e);
         _cursorPosition = null;
         TradeHoverCursor(null);
+        if (Trading?.Commands.PlacingSide is not null)
+        {
+            UpdateTradingLayer(); // podgląd wstawianego zlecenia znika z kursorem
+        }
+
         UpdateCrosshair();
     }
 

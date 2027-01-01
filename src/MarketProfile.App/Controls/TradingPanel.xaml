@@ -137,6 +137,17 @@
                     </StackPanel>
                 </Button>
             </Grid>
+            <Grid Margin="0,6,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition /><ColumnDefinition Width="6" /><ColumnDefinition />
+                </Grid.ColumnDefinitions>
+                <ToggleButton Style="{StaticResource TradePlaceButton}" BorderBrush="{StaticResource TradeSell}" Content="⌖ Sprzedaj na wykresie" Command="{Binding PlaceSellCommand}"
+                              IsChecked="{Binding IsPlacingSell, Mode=OneWay}" IsEnabled="{Binding CanTrade}" AutomationProperties.AutomationId="TradePlaceSell"
+                              ToolTip="Zlecenie oczekujące wskazane myszą: kliknij cenę na wykresie. Powyżej ceny – limit, poniżej – stop. Ilość, SL i TP z pól powyżej." />
+                <ToggleButton Grid.Column="2" Style="{StaticResource TradePlaceButton}" BorderBrush="{StaticResource TradeBuy}" Content="⌖ Kup na wykresie" Command="{Binding PlaceBuyCommand}"
+                              IsChecked="{Binding IsPlacingBuy, Mode=OneWay}" IsEnabled="{Binding CanTrade}" AutomationProperties.AutomationId="TradePlaceBuy"
+                              ToolTip="Zlecenie oczekujące wskazane myszą: kliknij cenę na wykresie. Poniżej ceny – limit, powyżej – stop. Ilość, SL i TP z pól powyżej." />
+            </Grid>
         </StackPanel>
 
         <!-- ===== Otwarte pozycje: każda osobno, z własnym wynikiem i przyciskami ===== -->
@@ -144,7 +155,7 @@
             <Border Style="{StaticResource TradeSeparator}" Margin="0,8,0,4" />
             <DockPanel>
                 <TextBlock DockPanel.Dock="Right" Text="{Binding ProfitText}" FontSize="20" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"
-                           ToolTip="Łączny wynik otwartych pozycji" AutomationProperties.AutomationId="TradeProfit">
+                           ToolTip="Łączny wynik otwartych pozycji. W punktach: suma punktów × liczba kontraktów." AutomationProperties.AutomationId="TradeProfit">
                     <TextBlock.Style>
                             <Style TargetType="TextBlock">
                                 <Setter Property="Foreground" Value="{StaticResource TradeText}" />
@@ -224,18 +235,18 @@
         </StackPanel>
 
         <!-- ===== Break even: osobno dla każdego kierunku; bez pozycji widoczny, ale nieaktywny ===== -->
-        <Button Style="{StaticResource TradeButton}" Content="{Binding BreakEvenLongText}" Command="{Binding BreakEvenLongCommand}"
-                IsEnabled="{Binding CanBreakEvenLong}" Visibility="{Binding HasLongs, Converter={StaticResource Show}}" FontWeight="SemiBold" Margin="0,6,0,0"
+        <Button Style="{StaticResource TradeBreakEvenButton}" Content="{Binding BreakEvenLongText}" Command="{Binding BreakEvenLongCommand}"
+                IsEnabled="{Binding CanBreakEvenLong}" Visibility="{Binding HasLongs, Converter={StaticResource Show}}" Margin="0,6,0,0"
                 AutomationProperties.AutomationId="TradeBreakEvenLong"
                 ToolTip="Stop lossy wszystkich pozycji long na wspólny poziom, przy którym ich łączny wynik = 0 (średnia cena wejść + prowizja i poślizg). Pozycja bez stopa dostaje nowy, a stop ustawiony już lepiej zostaje." />
-        <Button Style="{StaticResource TradeButton}" Content="{Binding BreakEvenShortText}" Command="{Binding BreakEvenShortCommand}"
-                IsEnabled="{Binding CanBreakEvenShort}" Visibility="{Binding HasShorts, Converter={StaticResource Show}}" FontWeight="SemiBold" Margin="0,6,0,0"
+        <Button Style="{StaticResource TradeBreakEvenButton}" Content="{Binding BreakEvenShortText}" Command="{Binding BreakEvenShortCommand}"
+                IsEnabled="{Binding CanBreakEvenShort}" Visibility="{Binding HasShorts, Converter={StaticResource Show}}" Margin="0,6,0,0"
                 AutomationProperties.AutomationId="TradeBreakEvenShort"
                 ToolTip="Stop lossy wszystkich pozycji short na wspólny poziom, przy którym ich łączny wynik = 0 (średnia cena wejść + prowizja i poślizg). Pozycja bez stopa dostaje nowy, a stop ustawiony już lepiej zostaje." />
         <Button Content="Break even" IsEnabled="False" FontWeight="SemiBold" Margin="0,6,0,0"
                 ToolTip="Ustawia stop loss na zero: zabezpiecza przed stratą, po prowizji i poślizgu. Aktywny, gdy otwarte pozycje są na plusie.">
             <Button.Style>
-                <Style TargetType="Button" BasedOn="{StaticResource TradeButton}">
+                <Style TargetType="Button" BasedOn="{StaticResource TradeBreakEvenButton}">
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding HasPositions}" Value="True">
                             <Setter Property="Visibility" Value="Collapsed" />
@@ -281,6 +292,9 @@
                   HorizontalAlignment="Left" AutomationProperties.AutomationId="TradePauseAfterFill"
                   ToolTip="Wstrzymuje symulację po realizacji zlecenia: wejście, SL, TP, zamknięcie. Wyłączone – symulacja idzie dalej." />
         </DockPanel>
+        <CheckBox Style="{StaticResource TradeCheck}" Content="Ukryj historię transakcji" IsChecked="{Binding HideHistory}"
+                  HorizontalAlignment="Left" Margin="0,2,0,2" AutomationProperties.AutomationId="TradeHideHistory"
+                  ToolTip="Chowa na wykresie strzałki i linie zamkniętych transakcji. Otwarte pozycje i zlecenia zostają, a wyniki i dziennik się nie zmieniają." />
 
         <!-- ===== Konto ===== -->
         <Border Style="{StaticResource TradeSeparator}" Margin="0,4,0,6" />

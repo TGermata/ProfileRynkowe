@@ -1465,6 +1465,8 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             Profiles = [];
             Summary = string.Empty;
             LoadDrawingsForInstrument();
+            EndTradeView();
+            UpdateJournal();
             RefreshSimDataRange();
         }
 
@@ -1484,11 +1486,11 @@ public sealed partial class MainViewModel : ObservableObject, IAsyncDisposable
             await AutoStartBrokerAsync();
         }
 
-        // Symulacja bez odtwarzania: nowy podgląd (inny instrument – do końca danych, inne ustawienia profili – na czas z pola).
+        // Symulacja bez odtwarzania: nowy podgląd na czas z pola – także po zmianie instrumentu, żeby nie pokazać danych po starcie.
         // Instrument z otwartą pozycją albo zleceniami wraca do swojej sesji tradingowej.
         if (IsSimulationMode && !IsRunning && (instrumentChanged || rebuild) && !(instrumentChanged && await ResumeActiveTradingAsync()))
         {
-            await ShowSimPreviewAsync(!instrumentChanged && TryGetSimStart(out var simTime) ? simTime : null);
+            await ShowSimPreviewAsync(TryGetSimStart(out var simTime) ? simTime : null);
         }
 
         // Np. zaznaczono nowe instrumenty do pobierania albo zmieniono ustawienia pobierania (także w trybie symulacji).

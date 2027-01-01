@@ -140,7 +140,7 @@ public sealed partial class MainViewModel
 
     private IReadOnlyList<SectorTileView> BuildSectorTiles()
     {
-        var quotes = _lastSectorQuotes = _sectorBoard?.Snapshot() ?? _lastSectorQuotes;
+        var quotes = IsSimulationMode ? null : _lastSectorQuotes = _sectorBoard?.Snapshot() ?? _lastSectorQuotes; // notowania są tylko bieżące
         var weightsDate = _settings.SectorWeightsDate.ToString("dd.MM.yyyy", CultureInfo.CurrentCulture);
         return SectorPerformance.OrderedByWeight(_settings.SectorWeights)
             .Select(x =>
@@ -163,7 +163,11 @@ public sealed partial class MainViewModel
     private string BuildSectorInfo()
     {
         var parts = new List<string>();
-        if (_sectorBoardStatus is { } status)
+        if (IsSimulationMode)
+        {
+            parts.Add("w symulacji niedostępne (notowania tylko na żywo)");
+        }
+        else if (_sectorBoardStatus is { } status)
         {
             parts.Add(status);
         }

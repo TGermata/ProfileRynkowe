@@ -79,6 +79,71 @@
         </Setter>
     </Style>
 
+    <!-- Break even: bursztynowy, żeby nie ginął między szarymi przyciskami; nieaktywny – sama ramka. -->
+    <Style x:Key="TradeBreakEvenButton" TargetType="Button" BasedOn="{StaticResource TradeButton}">
+        <Setter Property="Background" Value="#F2B33D" />
+        <Setter Property="Foreground" Value="#1B1405" />
+        <Setter Property="FontSize" Value="13" />
+        <Setter Property="FontWeight" Value="Bold" />
+        <Setter Property="Height" Value="34" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid SnapsToDevicePixels="True">
+                        <Border x:Name="Face" Background="{TemplateBinding Background}" BorderBrush="#F2B33D" BorderThickness="1" CornerRadius="3" />
+                        <Border x:Name="Shade" Background="#FFFFFF" Opacity="0" CornerRadius="3" />
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Shade" Property="Opacity" Value="0.2" />
+                        </Trigger>
+                        <Trigger Property="IsPressed" Value="True">
+                            <Setter TargetName="Shade" Property="Background" Value="#000000" />
+                            <Setter TargetName="Shade" Property="Opacity" Value="0.22" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Face" Property="Background" Value="#2C2619" />
+                            <Setter TargetName="Face" Property="BorderBrush" Value="#7A6232" />
+                            <Setter Property="Foreground" Value="#CDAA63" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- Wstawianie zlecenia oczekującego myszą: ramka w kolorze strony, po włączeniu wypełniony. -->
+    <Style x:Key="TradePlaceButton" TargetType="ToggleButton">
+        <Setter Property="Foreground" Value="{StaticResource TradeText}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Height" Value="26" />
+        <Setter Property="Cursor" Value="Hand" />
+        <Setter Property="FocusVisualStyle" Value="{StaticResource TradeFocusVisual}" />
+        <Setter Property="ToolTipService.ShowOnDisabled" Value="True" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Face" Background="{StaticResource TradeSurface}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="3"
+                            SnapsToDevicePixels="True">
+                        <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="Face" Property="Background" Value="{StaticResource TradeSurfaceHover}" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Face" Property="Background" Value="{Binding BorderBrush, RelativeSource={RelativeSource TemplatedParent}}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter TargetName="Face" Property="Opacity" Value="0.5" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Kup / Sprzedaj. -->
     <Style x:Key="TradeOrderButton" TargetType="Button" BasedOn="{StaticResource TradeButton}">
         <Setter Property="Height" Value="44" />

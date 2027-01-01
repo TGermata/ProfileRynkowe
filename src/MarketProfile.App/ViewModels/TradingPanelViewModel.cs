@@ -77,6 +77,8 @@ public sealed partial class TradingPanelViewModel : ObservableObject
         AddTargetCommand = new RelayCommand(AddTarget);
         RemoveTargetCommand = new RelayCommand(() => SetTargetCount(TargetCount - 1));
         CloseAllCommand = new RelayCommand(() => CloseAll());
+        PlaceBuyCommand = new RelayCommand(() => TogglePlacing(OrderSide.Buy));
+        PlaceSellCommand = new RelayCommand(() => TogglePlacing(OrderSide.Sell));
         BreakEvenLongCommand = new RelayCommand(() => MoveToBreakEven(1));
         BreakEvenShortCommand = new RelayCommand(() => MoveToBreakEven(-1));
         CancelPendingCommand = new RelayCommand(() => Run(s =>
@@ -92,6 +94,10 @@ public sealed partial class TradingPanelViewModel : ObservableObject
     public ICommand AddTargetCommand { get; }
     public ICommand RemoveTargetCommand { get; }
     public ICommand CloseAllCommand { get; }
+
+    /// <summary>Zlecenie oczekujące wskazywane myszą na wykresie (ponowne kliknięcie – rezygnacja).</summary>
+    public ICommand PlaceBuyCommand { get; }
+    public ICommand PlaceSellCommand { get; }
     public ICommand BreakEvenLongCommand { get; }
     public ICommand BreakEvenShortCommand { get; }
     public ICommand CancelPendingCommand { get; }
@@ -147,6 +153,18 @@ public sealed partial class TradingPanelViewModel : ObservableObject
         }
     }
 
+    /// <summary>Ukrywa na wykresie zamknięte transakcje; otwarte pozycje i zlecenia zostają.</summary>
+    public bool HideHistory
+    {
+        get => Settings.HideHistory;
+        set
+        {
+            Settings = Settings with { HideHistory = value };
+            Refresh();
+            OnPropertyChanged();
+        }
+    }
+
     /// <summary>Jeden wiersz komunikatu; błąd zostaje do następnej akcji, stan (np. „czeka na ▶”) wynika z konta.</summary>
     public string Message => _message.Length > 0 ? _message : Status();
     public bool IsError => _isError && _message.Length > 0;
@@ -163,6 +181,12 @@ public sealed partial class TradingPanelViewModel : ObservableObject
             return "Naciśnij ▶, aby wczytać symulację";
         }
 
+        if (PlacingSide is not null)
+        {
+            return "Kliknij cenę na wykresie · Esc – rezygnacja";
+        }
+
+        // Tylko sesja zapisana starszą wersją: teraz zlecenie rynkowe realizuje się od razu.
         return !_host.IsPlaying && _view?.State.Orders.Any(o => o.Type == OrderType.Market) == true ? "Zlecenie czeka na ▶" : string.Empty;
     }
 
@@ -555,8 +579,13 @@ public sealed partial class TradingPanelViewModel : ObservableObject
     public bool HasPositions => Positions.Count > 0;
     public string PositionsText => $"Pozycje: {Positions.Count}";
 
-    /// <summary>Łączny wynik otwartych pozycji – zawsze w walucie (punktów różnych ilości nie da się dodać).</summary>
-    public string ProfitText => _view is { } v ? $"{Signed(v.OpenProfit, "#,0.##")} {Currency}" : string.Empty;
+    /// <summary>Łączny wynik otwartych pozycji w wybranej jednostce.</summary>
+    public string ProfitText => _view is { } v ? Result(v, v.OpenProfit, "#,0.##", PointsFormat) : string.Empty;
+
+    /// <summary>Kwota albo – w trybie punktów – suma punktów × kontrakty, czyli kwota podzielona przez wartość punktu.</summary>
+    private string Result(TradingSnapshot view, decimal money, string moneyFormat, string pointsFormat) => InCurrency || view.Rules.PointValue <= 0
+        ? $"{Signed(money, moneyFormat)} {Currency}"
+        : $"{Signed(Math.Round(money / view.Rules.PointValue, 2), pointsFormat)} pkt";
 
     /// <summary>−1 strata, 0 zero, 1 zysk – kolor wyniku.</summary>
     public int ProfitSign => Math.Sign(_view?.OpenProfit ?? 0);
@@ -637,7 +666,7 @@ public sealed partial class TradingPanelViewModel : ObservableObject
     public string PendingText => $"Zlecenia oczekujące: {PendingCount}";
 
     public string EquityText => _view is { } v ? $"{v.Equity.ToString("#,0.00", Numbers)} {Currency}" : "–";
-    public string DayText => _view is { } v ? Signed(v.DayProfit, "#,0.00") : "–";
+    public string DayText => _view is { } v ? Result(v, v.DayProfit, "#,0.00", "#,0.00") : "–";
     public int DaySign => Math.Sign(_view?.DayProfit ?? 0);
 
     // =====================================================================
@@ -653,11 +682,13 @@ public sealed partial class TradingPanelViewModel : ObservableObject
             _orderPrice = null;
             _orderType = OrderType.Market;
             _message = string.Empty;
+            PlacingSide = null;
         }
 
         _view = _host.Session?.Snapshot();
+        PlacingSide = CanTrade ? PlacingSide : null;
         UpdatePositions();
-        Overlay = _view is { } view ? new TradingOverlay(view, InCurrency, _host.Zone, this) : null;
+        Overlay = _view is { } view ? new TradingOverlay(view, InCurrency, HideHistory, _host.Zone, this) : null;
         NotifyView();
     }
 
@@ -681,7 +712,7 @@ public sealed partial class TradingPanelViewModel : ObservableObject
 
     private static readonly string[] ViewProperties =
     [
-        nameof(Title), nameof(SessionName), nameof(Currency), nameof(Message), nameof(IsError), nameof(OrderPriceText), nameof(CanTrade), nameof(SizeHint), nameof(RiskText),
+        nameof(Title), nameof(SessionName), nameof(Currency), nameof(Message), nameof(IsError), nameof(OrderPriceText), nameof(CanTrade), nameof(IsPlacingBuy), nameof(IsPlacingSell), nameof(SizeHint), nameof(RiskText),
         nameof(TargetName), nameof(Target2Name), nameof(Target3Name),
         nameof(HasPositions), nameof(PositionsText), nameof(ProfitText), nameof(ProfitSign), nameof(HasLongs), nameof(HasShorts),
         nameof(CanBreakEvenLong), nameof(CanBreakEvenShort), nameof(BreakEvenLongText), nameof(BreakEvenShortText), nameof(CanCloseAll),

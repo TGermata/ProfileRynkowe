@@ -18,7 +18,7 @@ public sealed record StoredTradingSession(long Id, string Name, string Symbol, s
 ///  - <c>trades</c> – zamknięte transakcje w czytelnej postaci, do analizy zewnętrznej.
 /// Cofnięcie czasu nie kasuje wpisów, tylko je oznacza (<c>undone_at</c>) – wyniki sesji to wiersze z <c>undone_at IS NULL</c>.
 /// </summary>
-public sealed class TradingStore
+public sealed partial class TradingStore
 {
     private static readonly JsonSerializerOptions Json = new()
     {
@@ -81,6 +81,7 @@ public sealed class TradingStore
             );
             CREATE INDEX IF NOT EXISTS ix_trades_session ON trades (session_id, event_seq);
             """);
+        EnsureJournal(connection);
     }
 
     private sealed record StateRow(IReadOnlyList<TradingPosition> Positions, IReadOnlyList<TradingOrder> Orders, decimal Cash, int LastOrderId);

@@ -431,6 +431,7 @@ public sealed partial class MainViewModel
 
     private void OnCalendarTimer()
     {
+        OnSimulatedHistoryTimer(); // ten zegar działa też w pauzie i w podglądzie symulacji
         if (DateTime.UtcNow >= _nextCalendarSync && !_calendarSyncing)
         {
             _nextCalendarSync = DateTime.UtcNow.AddHours(Math.Clamp(_settings.Calendar.SyncHours, 1, 168));

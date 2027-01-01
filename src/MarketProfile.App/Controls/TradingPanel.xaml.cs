@@ -92,6 +92,12 @@ public partial class TradingPanel : UserControl
     {
         if (e.OriginalSource is not TextBox box)
         {
+            if (e.Key == Key.Escape && DataContext is TradingPanelViewModel { PlacingSide: not null } vm)
+            {
+                vm.StopPlacing();
+                e.Handled = true;
+            }
+
             return;
         }
 

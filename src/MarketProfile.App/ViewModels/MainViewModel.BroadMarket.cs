@@ -209,14 +209,19 @@ public sealed partial class MainViewModel
             return; // w międzyczasie zmieniono rynek szeroki
         }
 
-        _broadStored = bars;
+        _broadAll = bars;
+        _broadStored = HistoryUntil is { } until ? SimulatedBars.ClosedHalfHours(bars, until) : bars;
         _broadLiveVersion = -1; // świece na żywo – scalone od nowa z nowymi świecami z bazy
         UpdateBroadLiveBars();
         UpdateBroadInfo(broad);
         UpdateNyseBreath();
         UpdateAdvanceDecline();
 
-        if (_broadFeeds is null)
+        if (IsSimulationMode)
+        {
+            await ShowSimulatedBroadAsync();
+        }
+        else if (_broadFeeds is null)
         {
             await LoadBreathFromStoreAsync(); // bez połączenia na żywo – ostatnia sesja z zapisanych ticków SPY
         }
@@ -241,6 +246,7 @@ public sealed partial class MainViewModel
             text += $"   ·   {note}";
         }
 
+        text += HistoryNote;
         BroadInfo = text;
         BroadEmptyText = note is not null && note.StartsWith("pobieranie", StringComparison.Ordinal)
             ? "Pobieranie świec z IBKR..."
@@ -251,6 +257,7 @@ public sealed partial class MainViewModel
     // Na żywo: bieżąca świeca 30 min rynku szerokiego i „Oddech rynku” (SPY)
     // =====================================================================
 
+    private IReadOnlyList<Bar> _broadAll = [];    // wszystkie świece z bazy; w symulacji pokazywana jest tylko ich część
     private IReadOnlyList<Bar> _broadStored = [];
     private LiveIntervalBarBuilder? _broadLive;
     private long _broadLiveVersion = -1;
@@ -521,6 +528,11 @@ public sealed partial class MainViewModel
 
     private AdvanceDeclineView BuildAdvanceDecline(string symbol, string market)
     {
+        if (IsSimulationMode)
+        {
+            return AdvanceDeclineView.Empty with { Detail = $"{market} – w symulacji niedostępne (wartość tylko na żywo)" };
+        }
+
         (decimal Advancing, decimal Declining)? values;
         string? problem;
         lock (_advanceDeclineLock)
@@ -613,6 +625,13 @@ public sealed partial class MainViewModel
 
     private void UpdateNyseBreath()
     {
+        if (IsSimulationMode)
+        {
+            NyseBreathValue = null;
+            NyseBreathDetail = "NYSE – w symulacji niedostępne (wartość tylko na żywo)";
+            return;
+        }
+
         (decimal Up, decimal Down)? volume;
         lock (_nyseVolumeLock)
         {
@@ -666,7 +685,7 @@ public sealed partial class MainViewModel
         }
 
         _broadLiveVersion = version;
-        BroadBars = live is null ? _broadStored : live.Merge(_broadStored);
+        BroadBars = live is null || IsSimulationMode ? _broadStored : live.Merge(_broadStored);
     }
 
     /// <summary>Bez połączenia na żywo: wskaźnik z zapisanych ticków SPY ostatniej sesji.</summary>
@@ -694,7 +713,7 @@ public sealed partial class MainViewModel
         if (_breath is not { } breath)
         {
             BreathValue = null;
-            BreathDetail = "SPY – brak danych (połącz się z IB w trybie „Na żywo”)";
+            BreathDetail = IsSimulationMode ? "SPY – brak danych z tego dnia" : "SPY – brak danych (połącz się z IB w trybie „Na żywo”)";
             return;
         }
 

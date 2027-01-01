@@ -29,6 +29,11 @@ public partial class MainWindow : Window
         Chart.DeleteAllLinesRequested += ConfirmDeleteAllLines;
         Chart.DeleteCrossedLinesRequested += ConfirmDeleteCrossedLines;
         Chart.LineMoved += _viewModel.MoveLine;
+        _viewModel.FocusTrade = mark =>
+        {
+            ShowView("tpo");
+            return Chart.ShowTrade(mark);
+        };
         _viewModel.AskChoice = (title, text, options) => PromptWindow.Choose(this, title, text, options);
         _viewModel.AskText = (title, value) => PromptWindow.Text(this, title, value);
         Chart.EditTradeLineRequested += (line, name, price, quantity) => new OrderEditWindow(name, price, quantity,
@@ -52,7 +57,12 @@ public partial class MainWindow : Window
 
         // Po zmianie instrumentu (i po pierwszym wczytaniu danych) – dopasowanie wykresu do ekranu.
         _viewModel.FitRequested += Chart.FitAndPinLatest; // „Dopasuj” po starcie, po zmianie instrumentu i po zmianie czasu symulacji
-        _viewModel.PinLatestRequested += () => Chart.PinLatest();
+        _viewModel.PinLatestRequested += () =>
+        {
+            Chart.PinLatest();
+            CandleChart.ShowLatest(); // „Wykres D/W/M” i „Szeroki rynek” idą za czasem symulacji także po przesunięciu myszą
+            BroadChart.ShowLatest();
+        };
 
         // Panel narzędzi nad wykresem TPO – w miejscu z ostatniego uruchomienia; po przesunięciu zapamiętujemy położenie.
         ToolPanel.MoveTo(_viewModel.Settings.ToolPanelLeft, _viewModel.Settings.ToolPanelTop);
@@ -97,15 +107,19 @@ public partial class MainWindow : Window
         _viewModel.BeginEditSimTime();
 
     private async void OnSimTimeLostFocus(object sender, System.Windows.Input.KeyboardFocusChangedEventArgs e) =>
-        await _viewModel.EndEditSimTimeAsync();
+        await _viewModel.EndEditSimTimeAsync(confirmed: _simTimeEntered);
+
+    private bool _simTimeEntered; // pole godziny traci fokus przez Enter
 
     private void OnSimTimeKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
         if (e.Key == System.Windows.Input.Key.Enter)
         {
             e.Handled = true;
+            _simTimeEntered = true;
             Chart.Focus(); // utrata fokusu pola zatwierdza godzinę
             System.Windows.Input.Keyboard.ClearFocus();
+            _simTimeEntered = false;
         }
     }
 
@@ -449,6 +463,7 @@ public partial class MainWindow : Window
         SaveWindowLayout();
         try
         {
+            JournalView.CommitEdits(); // notatka w trakcie pisania
             _viewModel.SaveSessionOnExit(); // tryb pracy i czas symulacji – start od tego miejsca
         }
         catch (Exception)

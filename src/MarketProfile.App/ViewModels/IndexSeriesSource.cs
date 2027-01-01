@@ -9,7 +9,8 @@ namespace MarketProfile.App.ViewModels;
 /// Serie zakładki „Analizy”: indeksy SPX, VIX, VVIX, VIX9D, VIX3M, VIX6M, SKEW z tabel analitycznych <c>*_bars</c>
 /// (<see cref="IndexBarsStore"/>), z pamięcią podręczną do następnego odświeżenia (<see cref="ClearCache"/>).
 /// </summary>
-public sealed class IndexSeriesSource(Func<string> databasePath) : ISeriesSource
+/// <param name="until">Czas symulacji, po którym danych nie widać; null – bez ograniczenia.</param>
+public sealed class IndexSeriesSource(Func<string> databasePath, Func<DateTimeOffset?> until) : ISeriesSource
 {
     private readonly Dictionary<(string Symbol, BarInterval Interval), IReadOnlyList<SeriesPoint>> _cache = [];
     private readonly SemaphoreSlim _lock = new(1, 1);
@@ -54,6 +55,7 @@ public sealed class IndexSeriesSource(Func<string> databasePath) : ISeriesSource
 
     public async Task<IReadOnlyDictionary<string, IReadOnlyList<SeriesPoint>>> LoadAsync(IReadOnlySet<string> symbols, BarInterval interval)
     {
+        var now = until();
         await _lock.WaitAsync();
         try
         {
@@ -63,22 +65,16 @@ public sealed class IndexSeriesSource(Func<string> databasePath) : ISeriesSource
                 var result = new Dictionary<string, IReadOnlyList<SeriesPoint>>(StringComparer.OrdinalIgnoreCase);
                 foreach (var symbol in symbols)
                 {
-                    IReadOnlyList<SeriesPoint>? points;
-                    lock (_cache)
+                    if (Instrument.AnalysisIndices.FirstOrDefault(i => i.Instrument.Symbol == symbol) is not { } index)
                     {
-                        _cache.TryGetValue((symbol, interval), out points);
+                        result[symbol] = [];
+                        continue;
                     }
 
-                    if (points is null && Instrument.AnalysisIndices.FirstOrDefault(i => i.Instrument.Symbol == symbol) is { } index)
-                    {
-                        points = store.Read(index, interval);
-                        lock (_cache)
-                        {
-                            _cache[(symbol, interval)] = points;
-                        }
-                    }
-
-                    result[symbol] = points ?? [];
+                    var points = Read(store, index, interval);
+                    result[symbol] = now is { } time
+                        ? SimulatedSeries.Until(points, index.Intraday ? Read(store, index, BarInterval.Minutes30) : [], interval, index.Instrument, time)
+                        : points;
                 }
 
                 return (IReadOnlyDictionary<string, IReadOnlyList<SeriesPoint>>)result;
@@ -88,5 +84,25 @@ public sealed class IndexSeriesSource(Func<string> databasePath) : ISeriesSource
         {
             _lock.Release();
         }
+    }
+
+    private IReadOnlyList<SeriesPoint> Read(IndexBarsStore store, AnalysisIndex index, BarInterval interval)
+    {
+        var key = (index.Instrument.Symbol, interval);
+        lock (_cache)
+        {
+            if (_cache.TryGetValue(key, out var known))
+            {
+                return known;
+            }
+        }
+
+        var points = store.Read(index, interval);
+        lock (_cache)
+        {
+            _cache[key] = points;
+        }
+
+        return points;
     }
 }

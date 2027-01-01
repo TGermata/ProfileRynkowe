@@ -17,6 +17,26 @@ public sealed partial class TradingPanelViewModel : ITradingChartCommands
 
     public int OrderQuantity => Quantity;
 
+    public OrderSide? PlacingSide { get; private set; }
+    public Bracket OrderBracket => BracketFor(Quantity);
+    public bool IsPlacingBuy => PlacingSide == OrderSide.Buy;
+    public bool IsPlacingSell => PlacingSide == OrderSide.Sell;
+
+    public void StopPlacing() => SetPlacing(null);
+
+    private void TogglePlacing(OrderSide side) => SetPlacing(PlacingSide == side ? null : side);
+
+    private void SetPlacing(OrderSide? side)
+    {
+        PlacingSide = side;
+        if (side is not null)
+        {
+            SetMessage(string.Empty, false); // widać podpowiedź, co dalej
+        }
+
+        Refresh();
+    }
+
     public TradingResult PlaceAt(OrderSide side, OrderType type, decimal price) => Send(side, type, price);
 
     public TradingResult MoveLine(TradeLineRef line, decimal price, int? quantity = null) => line.Kind switch

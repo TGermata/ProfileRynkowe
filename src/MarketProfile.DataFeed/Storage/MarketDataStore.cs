@@ -599,6 +599,23 @@ public sealed partial class MarketDataStore
     }
 
     /// <summary>
+    /// Czy z sesji dziennej tego dnia zapisano co najmniej połowę minut (świece albo ticki) – sesje skrócone przed świętem się liczą,
+    /// szczątki danych nie.
+    /// </summary>
+    public bool HasSession(Instrument instrument, DateOnly date, string source)
+    {
+        var from = SimulatedBars.DayStart(instrument, date, cashOnly: true);
+        var length = instrument.DayEnd - instrument.DayStart;
+        var minutes = ReadBars(instrument.Symbol, from, from + length, source).Select(b => b.Time).ToHashSet();
+        if (minutes.Count * 2 < length.TotalMinutes)
+        {
+            minutes.UnionWith(ReadTickMinuteBars(instrument.Symbol, from, from + length, source).Select(b => b.Time));
+        }
+
+        return minutes.Count * 2 >= length.TotalMinutes;
+    }
+
+    /// <summary>
     /// Źródło danych do symulacji instrumentu: dane od brokera (prawdziwy rynek), a dane testowe tylko wtedy,
     /// gdy od brokera nie ma nic. Źródeł nie mieszamy – losowe ceny z generatora wśród prawdziwych notowań
     /// wyglądałyby jak zupełnie inny instrument. Null = brak danych.

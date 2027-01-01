@@ -93,6 +93,7 @@ public sealed partial class MainViewModel
             OnPropertyChanged(nameof(IsLiveMode));
             NotifyDataSource();
             NotifyTradingMode();
+            OnHistoryModeChanged();
             OnPropertyChanged(nameof(StartStopText));
             OnPropertyChanged(nameof(ShowStartStop));
             RunSafely(SwitchModeAsync(value), "Nie udało się przełączyć trybu");
@@ -124,6 +125,7 @@ public sealed partial class MainViewModel
 
         _loadedSimStart = null;
         _previewFrom = _previewEnd = null;
+        EndTradeView();
         SetViewCutoff(null);
 
         if (simulation)
@@ -132,7 +134,8 @@ public sealed partial class MainViewModel
             StartBackgroundDownload(); // ticki pobierają się także w trakcie symulacji (jeśli pobieranie jeszcze nie działa)
             if (!await ResumeSimAsync())
             {
-                await ShowSimPreviewAsync(null);
+                // Ustawiony wcześniej czas startu obowiązuje od razu; bez niego – wszystkie dane z bazy.
+                await ShowSimPreviewAsync(_settings.TryParseExchangeTime(_settings.SimStart, out var start) ? start : null);
             }
 
             return;
@@ -161,6 +164,10 @@ public sealed partial class MainViewModel
         {
             feed.Pause();
             point = new SimResumePoint(symbol, feed.CurrentTime, Loaded: true, _loadedSimStart);
+        }
+        else if (PendingTradeReturn is { } session)
+        {
+            point = new SimResumePoint(symbol, session, Loaded: true, Origin: null); // oglądana transakcja – wracamy do sesji, nie do podglądu
         }
         else if (_viewCutoff is { } cutoff)
         {
@@ -242,7 +249,7 @@ public sealed partial class MainViewModel
         }
 
         _loadedSimStart = point.Origin ?? point.At;
-        IsSimPlaying = false;
+        IsSimPlaying = SimFeed is { IsPaused: false }; // ▶ kliknięte w trakcie wczytywania już ruszyło zegar
         return true;
     }
 
@@ -296,6 +303,7 @@ public sealed partial class MainViewModel
         {
             if (SetProperty(ref _simStartDate, value) && !_settingSimTimeFromCode)
             {
+                SimStartTime = ClockText.Format(_settings.Instrument.DayStart); // nowy dzień – od otwarcia sesji kasowej
                 RunSafely(CommitSimTimeAsync()); // dzień zmieniony przez użytkownika – przejście do tego momentu
             }
         }
@@ -438,7 +446,7 @@ public sealed partial class MainViewModel
         get => _simEndTime;
         set
         {
-            if (SetProperty(ref _simEndTime, value ?? string.Empty))
+            if (SetProperty(ref _simEndTime, ClockText.Normalize(value)))
             {
                 ApplySimEnd();
             }
@@ -450,9 +458,7 @@ public sealed partial class MainViewModel
     /// (odtwarzanie bez ograniczeń).
     /// </summary>
     private DateTimeOffset? SimEnd =>
-        SimEndDate is { } date && !string.IsNullOrWhiteSpace(SimEndTime) &&
-        TimeOnly.TryParseExact(SimEndTime.Trim(), "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out _) &&
-        _settings.TryParseExchangeTime($"{date:yyyy-MM-dd} {SimEndTime.Trim()}", out var end)
+        SimEndDate is { } date && _settings.TryParseExchangeTime($"{date:yyyy-MM-dd} {ClockText.Normalize(SimEndTime)}", out var end)
             ? end
             : null;
 
@@ -553,8 +559,69 @@ public sealed partial class MainViewModel
     public ICommand SimStepBackCommand => _simStepBackCommand ??= new AsyncRelayCommand(StepBackAsync);
     public ICommand SimClearEndCommand => _simClearEndCommand ??= new AsyncRelayCommand(ClearSimEndAsync);
     public ICommand SimResetCommand => _simResetCommand ??= new AsyncRelayCommand(ResetAsync);
+    public ICommand SimRandomDateCommand => _simRandomDateCommand ??= new AsyncRelayCommand(RandomDateAsync);
     public ICommand SimPrevProfileCommand => _simPrevProfileCommand ??= new AsyncRelayCommand(PrevProfileAsync);
     public ICommand SimNextProfileCommand => _simNextProfileCommand ??= new AsyncRelayCommand(NextProfileAsync);
+
+    private ICommand? _simRandomDateCommand;
+
+    /// <summary>
+    /// 🎲 Losowy dzień z danych instrumentu – dalej tak samo jak po ręcznej zmianie daty: od otwarcia sesji kasowej, z pytaniem
+    /// o sesję tradingową, gdy cofnęłoby to jej wyniki.
+    /// </summary>
+    private async Task RandomDateAsync()
+    {
+        await SimJumpFinishedAsync();
+        if (!IsSimulationMode)
+        {
+            return;
+        }
+
+        var instrument = _settings.Instrument;
+        DateOnly? current = SimStartDate is { } shown ? DateOnly.FromDateTime(shown) : null;
+        var store = GetStore();
+        var found = await Task.Run(() =>
+        {
+            if (store.SimulationSource(instrument.Symbol) is not { } source || store.GetDataBounds(instrument.Symbol, source) is not { } range)
+            {
+                return null;
+            }
+
+            foreach (var day in RandomSessionDay.Candidates(instrument, range.From, range.To, current, Random.Shared))
+            {
+                if (store.HasSession(instrument, day, source))
+                {
+                    return day;
+                }
+            }
+
+            return (DateOnly?)null;
+        });
+
+        if (!IsSimulationMode || instrument.Symbol != _settings.InstrumentSymbol)
+        {
+            return; // w międzyczasie zmieniono tryb albo instrument
+        }
+
+        if (found is { } date)
+        {
+            SimStartDate = date.ToDateTime(TimeOnly.MinValue);
+            await SimJumpFinishedAsync(); // do końca wczytywania przycisk jest nieaktywny
+        }
+        else
+        {
+            Hint($"{instrument.Symbol}: w bazie jest za mało danych, żeby wylosować dzień symulacji.");
+        }
+    }
+
+    /// <summary>Czeka na koniec trwającego przeskoku albo wczytywania symulacji.</summary>
+    private async Task SimJumpFinishedAsync()
+    {
+        while (_simNavigating || _simLoadTask is not null)
+        {
+            await Task.Delay(50);
+        }
+    }
 
     /// <summary>
     /// ▶ Play. Wczytana symulacja jest wznawiana; jeśli nie jest wczytana – wczytuje dane od czasu z pola
@@ -562,13 +629,14 @@ public sealed partial class MainViewModel
     /// </summary>
     private async Task PlayAsync()
     {
-        if (_simNavigating)
+        // ▶ w trakcie przeskoku w czasie: odtwarzanie rusza, gdy przeskok się skończy (klik nie może przepaść).
+        while (_simNavigating)
         {
-            return;
+            await Task.Delay(50);
         }
 
         // Czas końca już osiągnięty (albo przestarzały) – ▶ go usuwa i odtwarza dalej bez ograniczeń.
-        var at = SimFeed?.CurrentTime ?? (TryGetSimStart(out var start) ? start : (DateTimeOffset?)null);
+        var at = SimFeed?.CurrentTime ?? PendingTradeReturn ?? (TryGetSimStart(out var start) ? start : (DateTimeOffset?)null);
         if (SimEnd is { } end && at >= end)
         {
             await ClearSimEndAsync();
@@ -609,18 +677,29 @@ public sealed partial class MainViewModel
             return false;
         }
 
-        switch (ConfirmTradingJump(start, fromPreview: true))
+        if (PendingTradeReturn is { } sessionTime)
         {
-            case TradingJump.Cancel:
-                return false;
-            case TradingJump.ReturnToSession when AccountTime(onlyActive: false) is { } accountTime:
-                start = accountTime;
-                ShowSimTime(start);
-                FitRequested?.Invoke();
-                break;
+            // Po „Pokaż na wykresie” pole czasu wskazuje oglądaną transakcję – wznawiamy od chwili sesji, żeby nie cofnąć konta.
+            start = sessionTime;
+            ShowSimTime(start);
+            FitRequested?.Invoke();
+        }
+        else
+        {
+            switch (ConfirmTradingJump(start, fromPreview: true))
+            {
+                case TradingJump.Cancel:
+                    return false;
+                case TradingJump.ReturnToSession when AccountTime(onlyActive: false) is { } accountTime:
+                    start = accountTime;
+                    ShowSimTime(start);
+                    FitRequested?.Invoke();
+                    break;
+            }
+
+            start = ExactTradingTime(start); // pole ma pełne minuty – konto nie może się cofnąć o ułamek minuty
         }
 
-        start = ExactTradingTime(start); // pole ma pełne minuty – konto nie może się cofnąć o ułamek minuty
         var task = _simLoadTask = LoadAndShowAsync();
         try
         {
@@ -819,6 +898,7 @@ public sealed partial class MainViewModel
 
         _loadedSimStart = keepOrigin && origin is not null ? origin : start;
         _previewFrom = _previewEnd = null; // podgląd zastąpiony wczytaną symulacją
+        EndTradeView();
         ShowSimTime(start);
         SaveSimSettings();
         return true;
@@ -835,14 +915,28 @@ public sealed partial class MainViewModel
         _simTimeTextAtEditStart = SimStartTime;
     }
 
-    /// <summary>Koniec edycji pola godziny (Enter albo wyjście z pola): jeśli godzina się zmieniła – przejście do niej.</summary>
-    public async Task EndEditSimTimeAsync()
+    /// <summary>
+    /// Koniec edycji pola godziny. Enter (<paramref name="confirmed"/>) przenosi do niej zawsze – w trakcie odtwarzania zegar mógł
+    /// już pójść dalej; samo wyjście z pola – tylko gdy tekst się zmienił.
+    /// </summary>
+    public async Task EndEditSimTimeAsync(bool confirmed)
     {
-        var changed = _isEditingSimTime && SimStartTime != _simTimeTextAtEditStart;
+        var commit = _isEditingSimTime && (confirmed || SimStartTime != _simTimeTextAtEditStart);
         _isEditingSimTime = false;
 
-        if (changed)
+        if (commit && !ClockText.TryParse(SimStartTime, out _))
         {
+            var typed = SimStartTime;
+            if ((SimFeed?.CurrentTime ?? _viewCutoff ?? _previewEnd) is { } now)
+            {
+                ShowSimTime(now); // błędny tekst nie zostaje w polu
+            }
+
+            Hint($"„{typed}” to nie godzina – wpisz np. 09:30, 9:30 albo 930. Czas symulacji bez zmian.");
+        }
+        else if (commit)
+        {
+            SimStartTime = ClockText.Normalize(SimStartTime);
             await CommitSimTimeAsync();
         }
         else if (SimFeed is { } feed)
@@ -857,9 +951,20 @@ public sealed partial class MainViewModel
     /// </summary>
     private async Task CommitSimTimeAsync()
     {
-        if (!IsSimulationMode || _simNavigating || !TryGetSimStart(out var target))
+        if (!IsSimulationMode || !TryGetSimStart(out var target))
         {
             return;
+        }
+
+        // Trwa poprzedni przeskok albo wczytywanie – czekamy; z kilku wyborów liczy się ostatni.
+        var version = ++_simCommitVersion;
+        while (_simNavigating || _simLoadTask is not null)
+        {
+            await Task.Delay(50);
+            if (version != _simCommitVersion || !IsSimulationMode)
+            {
+                return;
+            }
         }
 
         // Nowa data/godzina startu – „Dopasuj”, żeby profile z tego momentu były od razu widoczne.
@@ -870,6 +975,7 @@ public sealed partial class MainViewModel
             // Pole pokazuje pełne minuty – ta sama minuta co bieżący czas = brak zmiany.
             if (BarAggregator.FloorToMinute(feed.CurrentTime) == BarAggregator.FloorToMinute(target))
             {
+                ShowSimTime(feed.CurrentTime);
                 return;
             }
 
@@ -877,6 +983,7 @@ public sealed partial class MainViewModel
         }
         else
         {
+            EndTradeView(); // użytkownik sam wybrał inną chwilę
             await MovePreviewAsync(target, animate: false);
         }
 
@@ -890,6 +997,7 @@ public sealed partial class MainViewModel
 
     private DateTimeOffset? _previewFrom;   // początek historii wczytanej do podglądu
     private DateTimeOffset? _previewEnd;    // koniec danych wczytanych do podglądu
+    private int _simCommitVersion;          // numer ostatnio wybranego czasu – starszy, czekający wybór jest pomijany
     private int _previewVersion;            // wersja podglądu – starsze (spóźnione) wczytania są pomijane
 
     /// <summary>
@@ -917,6 +1025,11 @@ public sealed partial class MainViewModel
         }
 
         var end = at is { } a && a < range.To ? a : range.To;
+        if (end <= range.From)
+        {
+            Hint($"{symbol}: brak danych przed {FormatSimTime(range.From)} – wybierz późniejszy czas symulacji.");
+        }
+
         var from = end - TimeSpan.FromDays(_settings.RequiredHistoryDays());
         var settings = _settings.ToProfileSettings();
         var store = GetStore();
@@ -1171,7 +1284,8 @@ public sealed partial class MainViewModel
     /// </summary>
     private async Task PrevProfileAsync()
     {
-        if (_simNavigating || SimDataRangeOf(_settings.InstrumentSymbol) is not { } range)
+        if (_simNavigating || SimDataRangeOf(_settings.InstrumentSymbol) is not { } range ||
+            (PendingTradeReturn is not null && !await EnsureSimLoadedAsync(paused: true))) // najpierw powrót z oglądanej transakcji do sesji
         {
             return;
         }
@@ -1431,15 +1545,21 @@ public sealed partial class MainViewModel
     /// <summary>Odczytuje moment z pól daty i godziny.</summary>
     private bool TryGetSimStart(out DateTimeOffset start)
     {
-        start = default;
-        if (SimStartDate is not { } date ||
-            !_settings.TryParseExchangeTime($"{date:yyyy-MM-dd} {SimStartTime?.Trim()}", out start))
+        if (TryReadSimStart(out start))
         {
-            Hint("Ustaw datę i godzinę symulacji (godzina w formacie GG:MM, w strefie czasowej instrumentu).");
-            return false;
+            return true;
         }
 
-        return true;
+        Hint("Ustaw datę i godzinę symulacji (godzina np. 09:30, w strefie czasowej instrumentu).");
+        return false;
+    }
+
+    /// <summary>Jak <see cref="TryGetSimStart"/>, ale bez komunikatu.</summary>
+    private bool TryReadSimStart(out DateTimeOffset start)
+    {
+        start = default;
+        return SimStartDate is { } date &&
+               _settings.TryParseExchangeTime($"{date:yyyy-MM-dd} {ClockText.Normalize(SimStartTime)}", out start);
     }
 
     /// <summary>Ustawia pola daty i godziny (bez przewijania symulacji – to zmiana z programu).</summary>
@@ -1461,7 +1581,7 @@ public sealed partial class MainViewModel
     /// <summary>Zapamiętuje start i prędkość symulacji w ustawieniach (wrócą po ponownym uruchomieniu).</summary>
     private void SaveSimSettings()
     {
-        var simStart = SimStartDate is { } date ? $"{date:yyyy-MM-dd} {SimStartTime?.Trim()}" : string.Empty;
+        var simStart = SimStartDate is { } date ? $"{date:yyyy-MM-dd} {ClockText.Normalize(SimStartTime)}" : string.Empty;
         if (simStart == _settings.SimStart && SimSpeed == _settings.SimSpeed)
         {
             return;

@@ -518,11 +518,14 @@
                         <WrapPanel>
                             <StackPanel Orientation="Horizontal" Margin="0,1">
                                 <DatePicker SelectedDate="{Binding SimStartDate}" Width="105" Height="22" VerticalAlignment="Center" FontSize="12"
-                                            ToolTip="Dzień symulacji – zmiana przenosi symulację do tego dnia" />
+                                            ToolTip="Dzień symulacji – zmiana przenosi symulację na otwarcie sesji kasowej tego dnia (godzinę można potem zmienić)" />
                                 <TextBox Text="{Binding SimStartTime, UpdateSourceTrigger=PropertyChanged}" Width="42" Height="22" Margin="2,0,0,0"
                                          VerticalContentAlignment="Center" FontSize="12"
                                          GotKeyboardFocus="OnSimTimeGotFocus" LostKeyboardFocus="OnSimTimeLostFocus" KeyDown="OnSimTimeKeyDown"
-                                         ToolTip="Czas aktualnie rysowanego TPO (GG:MM, strefa instrumentu). Wpisz inną godzinę i naciśnij Enter: w przód – profile dorysują się płynnie, wstecz – od razu znikną. Wykres zostaje dopasowany do ekranu." />
+                                         ToolTip="Czas aktualnie rysowanego TPO (GG:MM, strefa instrumentu). Wpisz inną godzinę (np. 09:30, 9:30 albo 930) i naciśnij Enter: symulacja od razu przejdzie do tego momentu, wstecz albo w przód. Wykres zostaje dopasowany do ekranu." />
+                                <Button Content="🎲" Command="{Binding SimRandomDateCommand}" Style="{StaticResource SimButton}" Margin="4,0,0,0"
+                                        AutomationProperties.Name="Losowa data" AutomationProperties.AutomationId="SimRandomDate"
+                                        ToolTip="Losowa data – dzień z danych w bazie, od otwarcia sesji kasowej" />
                                 <Border Style="{StaticResource SimSeparator}" />
 
                                 <!-- Skoki: o cały profil (ciemne, pogrubione) i o jeden słupek TPO (jasne) – wstecz i w przód. -->
@@ -647,7 +650,7 @@
                                                           PeriodTimerText="{Binding PeriodTimerText}"
                                                           TempoValue="{Binding TempoValue}"
                                                           TempoActive="{Binding TempoActive}"
-                                                          SimulationMenu="{Binding IsSimulationMode}" Trading="{Binding TradingPanel.Overlay}"
+                                                          SimulationMenu="{Binding IsSimulationMode}" Trading="{Binding TradingPanel.Overlay}" ShownTrade="{Binding ShownTrade}"
                                                           TempoStateText="{Binding TempoStateLabel}"
                                                           VixRange="{Binding VixRangeStyle}" VixValue="{Binding VixValue}" VixSourceText="{Binding VixSourceText}"
                                                           VixRangePrice="{Binding VixRangePrice}"
@@ -655,6 +658,15 @@
                                                           CrosshairEnabled="{Binding ShowCrosshair}" RulerEnabled="{Binding ShowRuler}" InstrumentSymbol="{Binding SelectedInstrument.Symbol}"
                                                           ProfileNotes="{Binding ProfileStatsList}" NotesStyle="{Binding NotesStyle}"
                                                           ProfilesToFit="{Binding ProfilesOnScreen}" />
+
+                            <!-- Transakcja pokazana z dziennika: co widać i powrót do sesji. -->
+                            <Border VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,14" Background="#F02A303A" BorderBrush="#566072" BorderThickness="1"
+                                    CornerRadius="4" Padding="12,5,6,5" Panel.ZIndex="2" Visibility="{Binding HasShownTrade, Converter={StaticResource BoolToVisibility}}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding ShownTradeText}" Foreground="#E8ECF0" FontSize="12" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <Button x:Name="CloseShownTradeButton" Content="{Binding CloseShownTradeText}" Command="{Binding CloseShownTradeCommand}" Padding="10,2" />
+                                </StackPanel>
+                            </Border>
 
                             <!-- Panel narzędzi szybkiego dostępu nad wykresem – przesuwany za nagłówek, zwijany strzałką.
                                  Nowe narzędzia dodaje się jako kolejne przyciski w Tools. -->
@@ -1212,6 +1224,11 @@
                                                              ShowDateAxis="True" />
                             </Grid>
                         </DockPanel>
+                    </TabItem>
+
+                    <!-- Handel: dziennik transakcji z symulatora, statystyki i krzywa kapitału. -->
+                    <TabItem Header="Handel" Tag="trading">
+                        <controls:TradingJournalView x:Name="JournalView" />
                     </TabItem>
                     </TabControl>
                     </Grid>

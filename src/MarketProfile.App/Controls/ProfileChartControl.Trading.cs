@@ -27,6 +27,17 @@ public sealed partial class ProfileChartControl
         set => SetValue(TradingProperty, value);
     }
 
+    public static readonly DependencyProperty ShownTradeProperty = DependencyProperty.Register(
+        nameof(ShownTrade), typeof(TradeMark), typeof(ProfileChartControl),
+        new FrameworkPropertyMetadata(null, (d, e) => ((ProfileChartControl)d).OnShownTradeChanged(e.NewValue as TradeMark)));
+
+    /// <summary>Transakcja wybrana w dzienniku – wyróżniona na wykresie; null – żadna.</summary>
+    public TradeMark? ShownTrade
+    {
+        get => (TradeMark?)GetValue(ShownTradeProperty);
+        set => SetValue(ShownTradeProperty, value);
+    }
+
     /// <summary>Wpisanie dokładnej ceny i ilości: linia, opis, cena, ilość (null – ilości nie zmienia się tutaj).</summary>
     public event Action<TradeLineRef, string, decimal, int?>? EditTradeLineRequested;
 
@@ -87,6 +98,31 @@ public sealed partial class ProfileChartControl
     private (TradeLineRef Line, TradeAction Action)? _tradeHover;
     private (string Text, Point At)? _tradeMessage;
     private DispatcherTimer? _tradeMessageTimer;
+    private bool _tradeJustPlaced; // drugie kliknięcie dwukliku po wstawieniu zlecenia niczego nie robi
+
+    private void OnShownTradeChanged(TradeMark? mark)
+    {
+        if (mark is null)
+        {
+            ClearHighlight();
+        }
+
+        UpdateLinesLayer();
+    }
+
+    /// <summary>Przewija wykres do transakcji i podświetla jej profil. False – profilu nie ma na wykresie.</summary>
+    public bool ShowTrade(TradeMark mark)
+    {
+        var local = TimeZoneInfo.ConvertTime(mark.Trade.OpenedAt, mark.Zone).DateTime;
+        if (Profiles?.FirstOrDefault(p => p.IsVisible && p.Snapshot.Periods.Count > 0 && local >= p.Snapshot.Periods[0].Start && local <= p.Snapshot.Periods[^1].End) is not { } view ||
+            !ShowProfile(view.Snapshot.Session.Name, view.Snapshot.SessionStart))
+        {
+            return false;
+        }
+
+        _manualCenter = (mark.Trade.EntryPrice + mark.Trade.ExitPrice) / 2;
+        return true;
+    }
 
     private void OnTradingChanged(TradingOverlay? old)
     {
@@ -97,7 +133,7 @@ public sealed partial class ProfileChartControl
         }
 
         UpdateTradingLayer();
-        if (!ReferenceEquals(old?.View.State.Fills, Trading?.View.State.Fills))
+        if (!ReferenceEquals(old?.View.State.Fills, Trading?.View.State.Fills) || old?.HideHistory != Trading?.HideHistory)
         {
             UpdateLinesLayer(); // strzałki wejść i wyjść
         }
@@ -201,6 +237,7 @@ public sealed partial class ProfileChartControl
 
         var chartRight = ActualWidth - AxisWidth;
         var lines = TradeLines(trading, _tradeDrag, _tradeDraft).ToList();
+        lines.AddRange(PlacementLines(trading));
         var dragged = _tradeDraft is null || _tradeDrag is not { } drag ? null
             : drag.NewRole is null ? lines.Find(l => l.Ref == drag.Line.Ref) : lines.Find(l => l.IsDraft);
 
@@ -231,7 +268,7 @@ public sealed partial class ProfileChartControl
         foreach (var line in visible.Where(l => l != dragged).OrderByDescending(l => l.Price))
         {
             var top = Math.Max(PriceToY(line.Price) - TradeLabelHeight / 2, bottom);
-            _tradeHits.Add(DrawTradeLabel(dc, chartRight, top, line, trading, null));
+            _tradeHits.Add(DrawTradeLabel(dc, chartRight, top, line, trading, line is { IsDraft: true, Role: OrderRole.Entry } ? FormatPrice(line.Price) : null));
             bottom = top + TradeLabelHeight + 2;
         }
 
@@ -401,8 +438,55 @@ public sealed partial class ProfileChartControl
     /// <summary>Strzałki realizacji (▲ kupno, ▼ sprzedaż) i linie łączące wejście z wyjściem w kolorze wyniku.</summary>
     private void DrawTradeMarkers(DrawingContext dc)
     {
-        if (Trading is not { } trading || trading.View.State.Fills.Count == 0 || _columns.Count == 0)
+        if (_columns.Count == 0)
         {
+            return;
+        }
+
+        if (Trading is { } trading)
+        {
+            DrawAccountMarkers(dc, trading);
+        }
+
+        if (ShownTrade is not { } mark)
+        {
+            return;
+        }
+
+        // Oglądana transakcja: gruba linia i kółka na wejściu i wyjściu, nad strzałkami konta.
+        var (shown, isLong) = (mark.Trade, mark.Trade.Direction > 0);
+        var entry = TradePoint(shown.OpenedAt, shown.EntryPrice, mark.Zone);
+        var exit = TradePoint(shown.ClosedAt, shown.ExitPrice, mark.Zone);
+        if (entry is { } a && exit is { } b)
+        {
+            dc.DrawLine(new Pen(TradeOutlinePen.Brush, 6), a, b);
+            dc.DrawLine(new Pen(shown.NetProfit >= 0 ? TradeProfitBrush : TradeLossBrush, 3), a, b);
+        }
+
+        foreach (var (point, isBuy) in new[] { (entry, isLong), (exit, !isLong) })
+        {
+            if (point is { } tip)
+            {
+                DrawTradeArrow(dc, tip, isBuy);
+                dc.DrawEllipse(null, new Pen(TradeOutlinePen.Brush, 5), tip, 11, 11);
+                dc.DrawEllipse(null, new Pen(Brushes.White, 2), tip, 11, 11);
+            }
+        }
+    }
+
+    private void DrawAccountMarkers(DrawingContext dc, TradingOverlay trading)
+    {
+        if (trading.HideHistory)
+        {
+            // Bez historii zostają tylko wejścia pozycji, które są jeszcze otwarte.
+            foreach (var position in trading.View.State.Positions)
+            {
+                if (TradePoint(position.OpenedAt, position.EntryPrice, trading.Zone) is { } entry)
+                {
+                    DrawTradeArrow(dc, entry, position.Sign > 0);
+                }
+            }
+
             return;
         }
 
@@ -416,24 +500,26 @@ public sealed partial class ProfileChartControl
 
         foreach (var fill in trading.View.State.Fills)
         {
-            if (TradePoint(fill.Time, fill.Price, trading.Zone) is not { } tip)
+            if (TradePoint(fill.Time, fill.Price, trading.Zone) is { } tip)
             {
-                continue;
+                DrawTradeArrow(dc, tip, fill.Side == OrderSide.Buy);
             }
-
-            var isBuy = fill.Side == OrderSide.Buy;
-            var baseY = tip.Y + (isBuy ? 10 : -10);
-            var arrow = new StreamGeometry();
-            using (var g = arrow.Open())
-            {
-                g.BeginFigure(tip, isFilled: true, isClosed: true);
-                g.LineTo(new Point(tip.X - 6, baseY), true, false);
-                g.LineTo(new Point(tip.X + 6, baseY), true, false);
-            }
-
-            arrow.Freeze();
-            dc.DrawGeometry(isBuy ? TradeBuyBrush : TradeSellBrush, TradeOutlinePen, arrow);
         }
+    }
+
+    private static void DrawTradeArrow(DrawingContext dc, Point tip, bool isBuy)
+    {
+        var baseY = tip.Y + (isBuy ? 10 : -10);
+        var arrow = new StreamGeometry();
+        using (var g = arrow.Open())
+        {
+            g.BeginFigure(tip, isFilled: true, isClosed: true);
+            g.LineTo(new Point(tip.X - 6, baseY), true, false);
+            g.LineTo(new Point(tip.X + 6, baseY), true, false);
+        }
+
+        arrow.Freeze();
+        dc.DrawGeometry(isBuy ? TradeBuyBrush : TradeSellBrush, TradeOutlinePen, arrow);
     }
 
     /// <summary>Miejsce ceny i czasu na narysowanych profilach: litera okresu, w którym to było. Null – profilu nie widać.</summary>
@@ -484,6 +570,94 @@ public sealed partial class ProfileChartControl
     // =====================================================================
     // Mysz
     // =====================================================================
+
+    /// <summary>Zlecenie oczekujące pod kursorem; limit czy stop wynika z położenia względem ceny. Null – nic nie jest wstawiane.</summary>
+    private (OrderSide Side, OrderType Type, decimal Price, bool IsAtMarket)? PlacementAt(Point? position)
+    {
+        if (!_hasData || Trading is not { View.LastPrice: { } last, Commands.PlacingSide: { } side } || position is not { } p ||
+            p.X < 0 || p.X > ActualWidth - AxisWidth || p.Y < HeaderHeight || p.Y > ActualHeight)
+        {
+            return null;
+        }
+
+        var price = YToTickPrice(p.Y);
+        return (side, price < last == (side == OrderSide.Buy) ? OrderType.Limit : OrderType.Stop, price, price == last);
+    }
+
+    /// <summary>Podgląd wstawianego zlecenia z SL i TP z panelu – te same linie co po wstawieniu, ale bez przycisków.</summary>
+    private IEnumerable<TradeLine> PlacementLines(TradingOverlay trading)
+    {
+        if (PlacementAt(_cursorPosition) is not { IsAtMarket: false } placement)
+        {
+            return [];
+        }
+
+        var order = new TradingOrder
+        {
+            Id = -1, Side = placement.Side, Type = placement.Type, Quantity = trading.Commands.OrderQuantity, Price = placement.Price,
+            Bracket = trading.Commands.OrderBracket, PlacedAt = default,
+        };
+        var preview = trading with { View = trading.View with { State = new TradingState { Cash = 0, Orders = [order] } } };
+        return TradeLines(preview, null, null).Select(l => l with { IsDraft = true });
+    }
+
+    /// <summary>Kliknięcie ceny w trakcie wstawiania zlecenia (true – obsłużone).</summary>
+    private bool TryPlaceOrder(Point position, int clickCount)
+    {
+        if (clickCount == 2 && _tradeJustPlaced)
+        {
+            return true;
+        }
+
+        _tradeJustPlaced = false;
+        if (PlacementAt(position) is not { } placement || Trading?.Commands is not { } commands)
+        {
+            return false;
+        }
+
+        var result = placement.IsAtMarket
+            ? TradingResult.Fail("Kliknij powyżej albo poniżej bieżącej ceny")
+            : commands.PlaceAt(placement.Side, placement.Type, placement.Price);
+        if (result.Ok)
+        {
+            _tradeJustPlaced = true;
+            commands.StopPlacing();
+        }
+
+        ShowTradeResult(result, position);
+        return true;
+    }
+
+    /// <summary>Ruch myszy w trakcie wstawiania zlecenia: podgląd jedzie za kursorem (true – obsłużone).</summary>
+    private bool TrackPlacement()
+    {
+        if (Trading?.Commands.PlacingSide is null || _dragStart is not null)
+        {
+            return false;
+        }
+
+        if (!IsKeyboardFocused)
+        {
+            Focus(); // Esc ma działać bez klikania wykresu
+        }
+
+        Cursor = Cursors.Cross;
+        UpdateTradingLayer();
+        return true;
+    }
+
+    /// <summary>Rezygnacja ze wstawiania zlecenia (Esc, prawy przycisk). True – było z czego rezygnować.</summary>
+    private bool CancelPlacement()
+    {
+        if (Trading?.Commands is not { PlacingSide: not null } commands)
+        {
+            return false;
+        }
+
+        commands.StopPlacing();
+        Cursor = CrosshairEnabled || RulerEnabled ? Cursors.Cross : null;
+        return true;
+    }
 
     /// <summary>Linia handlu pod kursorem: najpierw etykiety, potem same linie (najbliższa).</summary>
     private (TradeHit Hit, TradeAction Action, bool OnLabel)? HitTestTrade(Point position)

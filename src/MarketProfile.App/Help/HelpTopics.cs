@@ -342,14 +342,42 @@ public static class HelpTopics
             "Handel na wirtualnym koncie: zlecenia realizują się na odtwarzanych danych, bez prawdziwych pieniędzy. Wynik zależy od " +
             "założeń realizacji: poślizgu, prowizji i sposobu wypełniania zleceń limit.",
             "Panel „Handel” (tylko symulacja, menu Wyświetlanie → Opisy). Każde wejście to osobna pozycja z własnym wynikiem, SL i TP; można mieć " +
-            "ich wiele naraz, także long i short. Na liście każdą zamkniesz w całości (✕), w połowie (½) albo odwrócisz (⇄). Zlecenie rynkowe realizuje się po pierwszej cenie po złożeniu, " +
-            "stop – po cenie rynku (także po luce), oba z poślizgiem; limit – gdy cena przejdzie poziom. W minucie, dla której baza ma " +
+            "ich wiele naraz, także long i short. Na liście każdą zamkniesz w całości (✕), w połowie (½) albo odwrócisz (⇄). Zlecenie rynkowe i zamknięcie pozycji realizują się od razu po cenie z przycisku, " +
+            "także w pauzie; stop – po cenie rynku (także po luce); wszystkie z poślizgiem; limit – gdy cena przejdzie poziom. W minucie, dla której baza ma " +
             "tylko świecę, przy SL i TP w jej zakresie liczy się SL. Cofnięcie symulacji cofa też konto, a skok w przód rozlicza pominięty " +
-            "odcinek. Po realizacji symulacja idzie dalej; pole „Zatrzymaj po realizacji” na panelu ją wstrzymuje. Wartość punktu, prowizja i poślizg: Ustawienia → Instrumenty; kapitał " +
+            "odcinek. Zlecenie oczekujące wstawisz myszą: „Kup na wykresie” albo „Sprzedaj na wykresie”, potem kliknięcie ceny (limit czy stop wynika z położenia względem ceny; Esc – rezygnacja). W trybie punktów łączny wynik i „Dziś” to suma punktów × kontrakty. Po realizacji symulacja idzie dalej; pole „Zatrzymaj po realizacji” na panelu ją wstrzymuje. Wartość punktu, prowizja i poślizg: Ustawienia → Instrumenty; kapitał " +
             "i limity ryzyka: Ustawienia → Handel.\n\nSesja (nazwa na dole panelu) zapisuje się na bieżąco i po uruchomieniu aplikacji wraca " +
             "z pozycjami, zleceniami i czasem symulacji. Menu pod nazwą: nowa sesja, wybór, zmiana nazwy, archiwum. Przejście na inny dzień, " +
-            "które cofnęłoby wyniki, najpierw pyta. Dane do własnej analizy: data\\simulation.db, tabela trades (wiersze z undone_at IS NULL).",
+            "które cofnęłoby wyniki, najpierw pyta. Dane do własnej analizy: data\\simulation.db, tabela trades (wiersze z undone_at IS NULL).\n\nPrzycisk 🎲 w pasku symulacji losuje dzień z danych w bazie i ustawia go od otwarcia sesji kasowej.\n\nW symulacji pozostałe zakładki też nie znają przyszłości: „Wykres D/W/M”, „Szeroki rynek” i „Analizy” kończą się na czasie symulacji, a trwający dzień, tydzień i miesiąc rosną razem z nią. Oddech NYSE, spółki ▲▼ i sektory są tylko na żywo.",
             "trading_sessions, trading_events, trades"),
+
+        new(GroupTrading, "", "Trading journal", "Dziennik transakcji",
+            "A record of every trade with its market context, used to find out which setups actually make money.",
+            "Zapis każdej transakcji razem z sytuacją na rynku w chwili wejścia. Pokazuje, które zagrania zarabiają, a które nie.",
+            "Podzakładka „Handel” w module Profil TPO, także na żywo. Wybór innej sesji służy tylko do przeglądania: konto w symulatorze się nie zmienia. " +
+            "Skuteczność = udział zysków. Profit factor = suma zysków ÷ suma strat. Wartość oczekiwana = średni wynik transakcji. " +
+            "Obsunięcie = największy spadek od szczytu kapitału. Obsunięcie i krzywa kapitału obejmują tylko zamknięte transakcje. " +
+            "Kwoty są po prowizji, a punkty – na kontrakt, przed prowizją.\n\nKontekst TPO (miejsce względem VA, litera, typ otwarcia, najbliższy poziom) " +
+            "powstaje wyłącznie z danych sprzed wejścia; typ otwarcia jest znany dopiero po literze B. Setup, ocenę planu i notatkę wpisujesz " +
+            "w szczegółach transakcji. Grupa poniżej 20 transakcji ma dopisek „mało danych”: jej wynik to głównie przypadek.\n\n„Pokaż na wykresie” " +
+            "(albo 2× klik) wyróżnia transakcję na profilu. Jeśli trzeba do tego opuścić bieżący moment symulacji, „Wróć do sesji” i ▶ " +
+            "wznawiają ją dokładnie tam, gdzie była.",
+            "trades, trade_details"),
+
+        new(GroupTrading, "R", "R-multiple", "Wielokrotność ryzyka",
+            "The result of a trade divided by the amount risked on the initial stop loss.",
+            "Wynik transakcji podzielony przez kwotę ryzykowaną na pierwotnym stop lossie.",
+            "+2 R to zysk dwa razy większy od ryzyka, −1 R to pełna strata na stopie. Dzięki temu można porównywać transakcje różnej wielkości. " +
+            "Wejście bez SL nie ma R i nie wchodzi do średniej.",
+            "trades.initial_risk"),
+
+        new(GroupTrading, "MAE / MFE", "Maximum adverse / favorable excursion", "Największy ruch przeciw / na korzyść",
+            "How far price moved against and in favor of a trade while it was open.",
+            "Jak daleko cena odeszła przeciwko pozycji (MAE) i na jej korzyść (MFE), zanim została zamknięta.",
+            "Pomaga ocenić SL i TP: gdy zyskowne transakcje prawie nigdy nie mają MAE większego niż 3 pkt, szerszy stop niewiele daje; gdy MFE " +
+            "zwykle znacznie przekracza wynik, TP może być za blisko. Liczone od ceny wejścia na kontrakt. Znak ≈ oznacza, że dla części czasu były tylko " +
+            "świece 1-min, więc wartość jest przybliżona.",
+            "trade_details.mae, trade_details.mfe"),
 
         new(GroupTrading, "", "Orders on the chart", "Zlecenia na wykresie",
             "The position and working orders are drawn as horizontal lines that can be dragged to a new price.",
@@ -358,7 +386,7 @@ public static class HelpTopics
             "„TP” na etykiecie pozycji: przeciągnięcie tworzy poziom na wybranej cenie, kliknięcie – w odległości z panelu. ✕ anuluje zlecenie, a na " +
             "pozycji zamyka ją po rynku. 2× klik na etykiecie – dokładna cena i ilość. Esc przerywa przeciąganie. Prawy przycisk → „Handel”: " +
             "zlecenie, SL albo TP na klikniętej cenie lub na poziomie profilu (POC, VAH, VAL, IBH, IBL, High, Low, HB). Strzałki ▲▼ na " +
-            "profilach to realizacje, a przerywana linia łączy wejście z wyjściem. Przy kilku pozycjach etykiety mają numer z panelu, np. „#2 SL”.\n\n" +
+            "profilach to realizacje, a przerywana linia łączy wejście z wyjściem; pole „Ukryj historię transakcji” na panelu chowa je dla zamkniętych transakcji. Przy kilku pozycjach etykiety mają numer z panelu, np. „#2 SL”.\n\n" +
             "Skróty (po kliknięciu wykresu, przy widocznym panelu): Shift+B – kup, Shift+S – sprzedaj (oba po rynku, z ilością, SL i TP z panelu), " +
             "Shift+E – break even wszystkich pozycji, które są na plusie wystarczająco, Shift+X – zamknij wszystkie pozycje.\n\n" +
             "Kilka TP: „+ Dodaj TP” na panelu (najwyżej 3). Każdy zamyka podany procent pozycji, ostatni – resztę, a SL zmniejsza się razem " +

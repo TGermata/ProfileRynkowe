@@ -1023,6 +1023,9 @@ public sealed record TradingSettings
     /// </summary>
     public bool PauseAfterFill { get; init; }
 
+    /// <summary>Bez strzałek i linii zamkniętych transakcji na wykresie (przełącznik na panelu); konto i dziennik bez zmian.</summary>
+    public bool HideHistory { get; init; }
+
     /// <summary>Dźwięk realizacji zlecenia.</summary>
     public bool Sounds { get; init; } = true;
 

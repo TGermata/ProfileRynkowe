@@ -73,6 +73,10 @@ public sealed partial class MainViewModel
                 {
                     OnFundamentalsTabShown();
                 }
+                else if (value == TradingTab)
+                {
+                    OnTradingTabShown();
+                }
             }
         }
     }
@@ -123,6 +127,10 @@ public sealed partial class MainViewModel
         else if (detached && tab == FundamentalsTab)
         {
             OnFundamentalsTabShown();
+        }
+        else if (detached && tab == TradingTab)
+        {
+            OnTradingTabShown();
         }
     }
 
@@ -375,8 +383,15 @@ public sealed partial class MainViewModel
 
         try
         {
-            CandleInsiderMarkers = InsiderTrades.Daily(
-                FundamentalsStore.ReadInsiderTrades(SecEdgarClient.NormalizeTicker(instrument.Symbol), DateOnly.MinValue));
+            var trades = FundamentalsStore.ReadInsiderTrades(SecEdgarClient.NormalizeTicker(instrument.Symbol), DateOnly.MinValue);
+            if (HistoryUntil is { } until)
+            {
+                // W symulacji – tylko już zgłoszone: formularz 4 ma termin 2 dni roboczych (z weekendem 4 dni).
+                var known = until == DateTimeOffset.MinValue ? DateOnly.MinValue : DateOnly.FromDateTime(until.UtcDateTime).AddDays(-4);
+                trades = [.. trades.Where(t => t.Date <= known)];
+            }
+
+            CandleInsiderMarkers = InsiderTrades.Daily(trades);
         }
         catch (Exception ex)
         {
@@ -393,13 +408,16 @@ public sealed partial class MainViewModel
         var cashOnly = CandleCashOnly;
         var store = GetStore();
 
-        var (bars, skipped) = await Task.Run(() =>
+        var simulated = IsSimulationMode;
+        var (bars, skipped, daily) = await Task.Run(() =>
         {
             // Niepełne świece (sama cena zamknięcia, bez wolumenu – najstarsze dane kontraktu ciągłego) zostają w bazie,
             // ale nie są pokazywane ani brane do średnich.
             var all = store.ReadOhlcBars(symbol, interval, cashOnly: cashOnly);
             var complete = BarExtensions.CompleteOnly(all);
-            return (complete, all.Count - complete.Count);
+            return (complete, all.Count - complete.Count, !simulated || interval == BarInterval.Day
+                ? []
+                : BarExtensions.CompleteOnly(store.ReadOhlcBars(symbol, BarInterval.Day, cashOnly: cashOnly)));
         });
 
         if (version != _candleLoadVersion)
@@ -408,9 +426,16 @@ public sealed partial class MainViewModel
         }
 
         _candleStored = bars;
+        _candleDaily = daily;
         _candleStoredSymbol = symbol;
         UpdateCandleInsiderMarkers();
         _candleSkipped = skipped;
+        if (IsSimulationMode)
+        {
+            await ShowSimulatedCandlesAsync(); // tylko do czasu symulacji
+            return;
+        }
+
         UpdateLiveCandles(force: true);
     }
 
@@ -436,6 +461,11 @@ public sealed partial class MainViewModel
     /// <summary>Świece do wyświetlenia: z bazy, a na żywo – z ostatnią świecą uzupełnioną profilami bieżącego dnia.</summary>
     private void UpdateLiveCandles(bool force)
     {
+        if (IsSimulationMode)
+        {
+            return; // świece do czasu symulacji – ShowSimulatedCandlesAsync
+        }
+
         var bars = _candleStored;
         var live = false;
         if (CandlesLiveAvailable && _snapshots.LastOrDefault(s => !s.IsEmpty) is { } latest &&
@@ -529,6 +559,8 @@ public sealed partial class MainViewModel
         {
             text += "   ·   na żywo";
         }
+
+        text += HistoryNote;
 
         if (_candleIbNotes.TryGetValue(instrument.Symbol, out var note))
         {

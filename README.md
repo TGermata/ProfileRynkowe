@@ -18,8 +18,9 @@ na danych z Interactive Brokers – na żywo, z opóźnieniem lub w symulacji z 
 - Powiększanie i przesuwanie jak na mapie, automatyczne doczytywanie starszej historii.
 - Interactive Brokers: kontrakty futures, akcje i ETF-y, indeksy; dane na żywo albo opóźnione –
   przez TWS / IB Gateway (TWS API) albo bez TWS przez IBKR Web API (klucze OAuth).
-- Zapis danych do lokalnej bazy SQLite i symulacja (odtwarzanie) z regulacją prędkości.
+- Zapis danych do lokalnej bazy SQLite i symulacja (odtwarzanie) z regulacją prędkości. W symulacji także „Wykres D/W/M”, „Szeroki rynek” i „Analizy” kończą się na czasie symulacji. Przycisk 🎲 losuje dzień symulacji z zapisanych danych.
 - Handel na wirtualnym koncie w symulatorze: panel zleceń (rynek, limit, stop, SL / TP, wielkość z ryzyka, break even), wiele niezależnych pozycji naraz (także long i short), do 3 TP na zlecenie, skróty klawiszowe, zlecenia przeciągane myszą na wykresie, prowizja i poślizg, wyniki w punktach albo w walucie. Sesja tradingowa zapisuje się na bieżąco i wraca po uruchomieniu aplikacji.
+- Dziennik transakcji (podzakładka „Handel”): statystyki (skuteczność, profit factor, wartość oczekiwana, obsunięcie, R), krzywa kapitału, MAE / MFE, kontekst TPO z chwili wejścia (VA, litera, typ otwarcia, najbliższy poziom), setup i notatki, wyniki w grupach, pokazanie transakcji na wykresie, eksport CSV.
 
 ## Struktura
 

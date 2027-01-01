@@ -64,11 +64,16 @@ public sealed partial class MainViewModel
     {
         var stored = new HashSet<Guid>();
         var hidden = new HashSet<Guid>();
+        DateOnly? today = HistoryUntil is { } until && until > DateTimeOffset.MinValue ? _settings.Instrument.TradingDateOf(until) : null;
         foreach (var line in Lines)
         {
             if (_weakLevels.FirstOrDefault(l => l.Label == line.Label && l.Price == line.Price) is { } level)
             {
                 (IsWeakLevelVisible(level) ? stored : hidden).Add(line.Id);
+            }
+            else if (today is { } date && CrossedLines.ParseLabel(line.Label) is { } label && label.Date > date)
+            {
+                hidden.Add(line.Id); // linia z późniejszego dnia, np. przesunięta ręcznie – ceną nie pasuje już do poziomu z bazy
             }
         }
 

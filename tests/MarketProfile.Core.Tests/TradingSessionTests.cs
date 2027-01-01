@@ -42,15 +42,12 @@ public class TradingSessionTests
     private static int Id(TradingSession s) => s.Snapshot().State.Positions[0].Id;
 
     [Fact]
-    public void Rynkowe_RealizujeNastepnaCena_ZPoslizgiemIProwizja()
+    public void Rynkowe_OdRazuPoOstatniejCenie_ZPoslizgiemIProwizja()
     {
         var s = Start(6000m, Rules(slippage: 1, commission: 2m));
         s.Place(OrderSide.Buy, OrderType.Market, 2);
-        Assert.Empty(s.Snapshot().State.Positions); // czeka na cenę po złożeniu
-
-        Ticks(s, 1, 6001m);
         var v = s.Snapshot();
-        Assert.Equal(6001.25m, v.State.Positions.Single().EntryPrice);
+        Assert.Equal(6000.25m, v.State.Positions.Single().EntryPrice);
         Assert.Equal(49_996m, v.State.Cash);
         Assert.Equal(49_996m - 25m, v.Equity); // 0,25 pkt × 2 × 50
     }
@@ -145,8 +142,8 @@ public class TradingSessionTests
     public void Odwrocenie_ZamykaTransakcjeIUsuwaStareZabezpieczenia()
     {
         var s = Long(2, 8, 16);
-        Assert.True(s.Reverse(Id(s), Points(5, null, 2)).Ok);
         Ticks(s, 2, 6004m);
+        Assert.True(s.Reverse(Id(s), Points(5, null, 2)).Ok);
         var v = s.Snapshot();
         Assert.Equal(-2, v.State.Positions.Single().Quantity);
         Assert.Equal(6004m, v.State.Positions.Single().EntryPrice);
@@ -159,13 +156,15 @@ public class TradingSessionTests
     public void ZamknieciePolowy_ZmniejszaSlITp_DrugieKlikniecieNieOdwraca()
     {
         var s = Long(2, 8, 16);
-        Assert.True(s.ClosePosition(Id(s), 1).Ok);
         Ticks(s, 2, 6002m);
+        Assert.True(s.ClosePosition(Id(s), 1).Ok);
         Assert.All(s.Snapshot().State.Orders, o => Assert.Equal(1, o.Quantity));
 
-        Assert.True(s.ClosePosition(Id(s)).Ok);
-        Assert.False(s.ClosePosition(Id(s)).Ok);
-        Ticks(s, 3, 6004m, 6005m);
+        var id = Id(s);
+        Ticks(s, 3, 6004m);
+        Assert.True(s.ClosePosition(id).Ok);
+        Assert.False(s.ClosePosition(id).Ok);
+        Ticks(s, 4, 6005m);
         var v = s.Snapshot();
         Assert.Empty(v.State.Positions);
         Assert.Empty(v.State.Orders);
@@ -179,10 +178,10 @@ public class TradingSessionTests
     public void KilkaWejsc_OsobnePozycje_WlasneSlTpIWynik()
     {
         var s = Long(1, 8, 4);
-        s.Place(OrderSide.Buy, OrderType.Market, 2, bracket: Points(8, 16, 2));
         Ticks(s, 2, 6002m);
-        s.Place(OrderSide.Sell, OrderType.Market, 1, bracket: Points(20, null, 1));
+        s.Place(OrderSide.Buy, OrderType.Market, 2, bracket: Points(8, 16, 2));
         Ticks(s, 3, 6003m);
+        s.Place(OrderSide.Sell, OrderType.Market, 1, bracket: Points(20, null, 1));
 
         var v = s.Snapshot();
         Assert.Equal([(1, 1, 6000m), (2, 2, 6002m), (3, -1, 6003m)], v.State.Positions.Select(p => (p.Number, p.Quantity, p.EntryPrice)));
@@ -196,8 +195,8 @@ public class TradingSessionTests
         Assert.Equal([2, 3], v.State.Positions.Select(p => p.Number));
         Assert.Equal([(OrderRole.StopLoss, 2), (OrderRole.TakeProfit, 2), (OrderRole.StopLoss, 1)], v.State.Orders.Select(o => (o.Role, o.Quantity)));
 
-        s.ClosePosition(v.State.Positions[1].Id); // short
         Ticks(s, 5, 6005m);
+        s.ClosePosition(v.State.Positions[1].Id); // short
         Assert.Equal(2, Assert.Single(s.Snapshot().State.Positions).Number);
         Assert.Equal(-100m, s.Snapshot().State.Trades[^1].NetProfit);
         s.Place(OrderSide.Buy, OrderType.Market, 1);
@@ -209,11 +208,11 @@ public class TradingSessionTests
     public void ZamknijWszystkie_LongiShort()
     {
         var s = Long(1, 8, 16);
-        s.Place(OrderSide.Sell, OrderType.Market, 2);
         Ticks(s, 2, 6004m);
-        Assert.True(s.CloseAll().Ok);
-        Assert.False(s.CloseAll().Ok); // już czekają
+        s.Place(OrderSide.Sell, OrderType.Market, 2);
         Ticks(s, 3, 6006m);
+        Assert.True(s.CloseAll().Ok);
+        Assert.False(s.CloseAll().Ok); // nie ma już czego zamykać
         var v = s.Snapshot();
         Assert.Empty(v.State.Positions);
         Assert.Empty(v.State.Orders);
@@ -341,8 +340,8 @@ public class TradingSessionTests
         var s = Start(6000m, Rules(slippage: 1, commission: 2.25m));
         s.Place(side, OrderType.Market, 1, bracket: Points(8, null, 1));
         Ticks(s, 1, 6000m);
-        s.Place(side, OrderType.Market, 2, bracket: Points(6, null, 2));
         Ticks(s, 2, 6000m + sign * 1m);
+        s.Place(side, OrderType.Market, 2, bracket: Points(6, null, 2));
         Assert.Contains("brakuje", s.MoveToBreakEven(sign).Error);
 
         Ticks(s, 3, 6000m + sign * 10m);
@@ -422,8 +421,8 @@ public class TradingSessionTests
     public void LimitTransakcji_LiczySieOdNowaNastepnegoDnia()
     {
         var s = Long(1, null, null, Rules(limits: new RiskLimits { MaxTradesPerDay = 1 }));
-        s.ClosePosition(Id(s));
         Ticks(s, 2, 6010m);
+        s.ClosePosition(Id(s));
         Assert.Contains("Limit transakcji", s.Place(OrderSide.Buy, OrderType.Market, 1).Error);
         Assert.Equal(500m, s.Snapshot().DayProfit);
         s.OnTick(T0.AddDays(1), 6010m);

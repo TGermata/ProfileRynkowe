@@ -14,7 +14,7 @@ public sealed partial class MainViewModel
     private IndexSeriesSource? _indexSeriesSource;
     private ChartGridViewModel? _analysisCharts;
 
-    private IndexSeriesSource IndexSeries => _indexSeriesSource ??= new IndexSeriesSource(() => GetStore().FilePath);
+    private IndexSeriesSource IndexSeries => _indexSeriesSource ??= new IndexSeriesSource(() => GetStore().FilePath, () => HistoryUntil);
 
     /// <summary>Siatka wykresów zakładki „Analizy”.</summary>
     public ChartGridViewModel AnalysisCharts => _analysisCharts ??= new ChartGridViewModel(IndexSeries,
@@ -37,6 +37,7 @@ public sealed partial class MainViewModel
     private void ReloadVolatilityCharts()
     {
         IndexSeries.ClearCache();
+        _analysisShownUntil = HistoryUntil is { } until ? Quarter(until) : null;
         AnalysisCharts.ReloadAll();
     }
 }

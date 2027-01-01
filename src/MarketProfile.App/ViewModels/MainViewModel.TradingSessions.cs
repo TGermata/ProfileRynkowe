@@ -93,6 +93,7 @@ public sealed partial class MainViewModel
             }
 
             _tradingSaveFailed = false;
+            UpdateJournal();
         }
         catch (Exception ex)
         {
@@ -118,16 +119,20 @@ public sealed partial class MainViewModel
     /// <summary>Czas konta wybranego instrumentu, jeśli konto coś już zawiera i czas mieści się w danych.</summary>
     private DateTimeOffset? AccountTime(bool onlyActive) =>
         CurrentAccount()?.Session is { Time: { } time } session && (session.IsActive || (!onlyActive && session.Journal.Count > 0)) &&
-        SimDataRangeOf(_settings.InstrumentSymbol) is { } range && time >= range.From && time < range.To
+        SimDataRangeOf(_settings.InstrumentSymbol) is { } range && time >= range.From && HasDataAfter(time, range.To)
             ? time
             : null;
 
     /// <summary>Czas konta, które doszło do końca danych (dalej nie ma czego odtwarzać); null – konto jest wcześniej.</summary>
     private DateTimeOffset? TradingAtDataEnd() =>
         CurrentTrading() is { Time: { } time } session && session.Journal.Count > 0 &&
-        SimDataRangeOf(_settings.InstrumentSymbol) is { } range && time >= range.To
+        SimDataRangeOf(_settings.InstrumentSymbol) is { } range && !HasDataAfter(time, range.To)
             ? time
             : null;
+
+    /// <summary>Czy po tej chwili jest jeszcze co odtwarzać (konto potrafi stać ułamek sekundy przed końcem zakresu, za ostatnim tickiem).</summary>
+    private bool HasDataAfter(DateTimeOffset time, DateTimeOffset end) =>
+        time < end && GetStore() is var store && store.HasData(_settings.InstrumentSymbol, time, end, store.SimulationSource(_settings.InstrumentSymbol));
 
     /// <summary>Po powrocie do instrumentu z otwartą pozycją albo zleceniami – symulacja od czasu konta, w pauzie.</summary>
     private async Task<bool> ResumeActiveTradingAsync()
@@ -214,7 +219,9 @@ public sealed partial class MainViewModel
         {
             _trading = null;
             UseAccount(instrument.Symbol, TradingAccount.New(TradingStorage, rules, name));
+            EndTradeView(); // zapamiętana chwila dotyczyła poprzedniej sesji
             TradingPanel.Refresh();
+            UpdateJournal();
         }
     }
 
@@ -262,7 +269,9 @@ public sealed partial class MainViewModel
         TradingStorage.SetActive(stored.Id);
         _trading = null;
         UseAccount(stored.Symbol, account);
-        RunSafely(ReloadForAccountAsync(AccountTime(onlyActive: false) ?? at));
+        EndTradeView();
+        UpdateJournal();
+        RunSafely(ReloadForAccountAsync(AccountTime(onlyActive: false) ?? TradingAtDataEnd() ?? at)); // konto na końcu danych też nie może się cofnąć
     }
 
     private void RenameTradingSession()
@@ -271,6 +280,7 @@ public sealed partial class MainViewModel
         {
             account.Rename(name);
             TradingPanel.Refresh();
+            UpdateJournal(force: true);
         }
     }
 

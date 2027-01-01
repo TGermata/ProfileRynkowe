@@ -37,6 +37,7 @@ public partial class MainWindow
         ["calendar"] = MainViewModel.CalendarTab,
         ["volatility"] = MainViewModel.VolatilityTab,
         ["fundamentals"] = MainViewModel.FundamentalsTab,
+        ["trading"] = MainViewModel.TradingTab,
     };
 
     /// <summary>Zakładki, które można odpiąć: podzakładki Profilu TPO i moduły (oprócz Profilu TPO).</summary>

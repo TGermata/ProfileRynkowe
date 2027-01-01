@@ -81,6 +81,7 @@ public sealed partial class MainViewModel
         OnPropertyChanged(nameof(ShowTradingPanel));
         OnPropertyChanged(nameof(TradingPanelVisible));
         TradingPanel.Reload();
+        UpdateJournal(force: true); // wartość punktu, waluta, strefa
     }
 
     private TradingSession? CurrentTrading() => CurrentAccount()?.Session;
@@ -133,7 +134,10 @@ public sealed partial class MainViewModel
         }
     }
 
-    /// <summary>Realizacja zleceń (wątek źródła danych): pauza dokładnie na tym zdarzeniu (gdy włączona na panelu), a dźwięk – na wątku okna.</summary>
+    /// <summary>
+    /// Realizacja zleceń: z danych rynku (wątek źródła danych) – pauza dokładnie na tym zdarzeniu, gdy włączona na panelu;
+    /// z kliknięcia (zlecenie rynkowe, wątek okna) – zwykła pauza, bo żadne zdarzenie nie jest właśnie oddawane.
+    /// </summary>
     private void OnTradingFilled(TradingSession session, IReadOnlyList<TradingFill> fills)
     {
         if (!ReferenceEquals(session, _trading) || SimFeed is not { } feed)
@@ -141,8 +145,19 @@ public sealed partial class MainViewModel
             return; // rozliczanie odcinka przy przeskoku w czasie
         }
 
-        var paused = _settings.Trading.PauseAfterFill && feed.PauseAfterCurrent();
-        System.Windows.Application.Current.Dispatcher.BeginInvoke(() =>
+        var dispatcher = System.Windows.Application.Current.Dispatcher;
+        var paused = false;
+        if (_settings.Trading.PauseAfterFill && dispatcher.CheckAccess())
+        {
+            paused = !feed.IsPaused;
+            feed.Pause();
+        }
+        else if (_settings.Trading.PauseAfterFill)
+        {
+            paused = feed.PauseAfterCurrent();
+        }
+
+        dispatcher.BeginInvoke(() =>
         {
             if (!ReferenceEquals(feed, _feed))
             {

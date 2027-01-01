@@ -41,6 +41,7 @@ public static class AppLog
     private static volatile string? _directory;
     private static Thread? _writer;
     private static int _dropped;
+    private static int _pending; // wpisy przyjęte, a jeszcze niezapisane (w kolejce albo w zapisywanej porcji)
 
     /// <summary>Folder plików dziennika (null – jeszcze nie ustawiony).</summary>
     public static string? Directory => _directory;
@@ -166,6 +167,7 @@ public static class AppLog
                 return;
             }
 
+            Interlocked.Increment(ref _pending); // przed dodaniem – zapis mógłby odjąć go wcześniej
             Queue.Add(text.ToString());
         }
         catch (Exception)
@@ -178,12 +180,10 @@ public static class AppLog
     public static void Flush(TimeSpan timeout)
     {
         var deadline = DateTime.UtcNow + timeout;
-        while (Queue.Count > 0 && _writer is not null && DateTime.UtcNow < deadline)
+        while (Volatile.Read(ref _pending) > 0 && _writer is not null && DateTime.UtcNow < deadline)
         {
             Thread.Sleep(20);
         }
-
-        Thread.Sleep(50); // ostatnia porcja jest właśnie zapisywana
     }
 
     private static void WriteLoop()
@@ -198,6 +198,7 @@ public static class AppLog
                 batch.Add(next);
             }
 
+            var taken = batch.Count;
             var dropped = Interlocked.Exchange(ref _dropped, 0);
             if (dropped > 0)
             {
@@ -218,6 +219,8 @@ public static class AppLog
                     Thread.Sleep(200); // plik chwilowo zablokowany (np. otwarty w innym programie) – ponawiamy
                 }
             }
+
+            Interlocked.Add(ref _pending, -taken);
         }
     }
 

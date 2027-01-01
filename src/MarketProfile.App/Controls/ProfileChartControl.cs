@@ -1776,7 +1776,8 @@ public sealed partial class ProfileChartControl : FrameworkElement
         }
 
         // Ostatnia cena – przerywana linia przez wykres i zielona etykieta na osi.
-        var lastY = PriceToY(ToRow(latest.LastPrice, latest.RowHeight));
+        // Na dokładnej cenie (nie w wierszu TPO) – tak jak linie pozycji i zleceń, z którymi się ją porównuje.
+        var lastY = PriceToY(latest.LastPrice);
         dc.DrawLine(LastPricePen, new Point(0, lastY), new Point(chartRight, lastY));
         DrawAxisLabel(dc, chartRight, lastY, latest.LastPrice, LastPriceBrush);
     }
@@ -1931,7 +1932,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
     {
         Focus();
         var position = e.GetPosition(this);
-        if (TryStartTradeDrag(position, e.ClickCount))
+        if (TryPlaceOrder(position, e.ClickCount) || TryStartTradeDrag(position, e.ClickCount))
         {
             return; // zlecenia wirtualnego konta – przed liniami cenowymi
         }
@@ -1982,7 +1983,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
     {
         var position = e.GetPosition(this);
         TrackCursor(position);
-        if (TrackTradeDrag(position) || TrackVixDrag(position) || TrackRuler(position))
+        if (TrackPlacement() || TrackTradeDrag(position) || TrackVixDrag(position) || TrackRuler(position))
         {
             return;
         }
@@ -2046,6 +2047,12 @@ public sealed partial class ProfileChartControl : FrameworkElement
     {
         if (!_hasData)
         {
+            return;
+        }
+
+        if (CancelPlacement())
+        {
+            e.Handled = true; // rezygnacja ze wstawiania zlecenia
             return;
         }
 
@@ -2228,7 +2235,7 @@ public sealed partial class ProfileChartControl : FrameworkElement
                 e.Handled = true;
                 break;
             case Key.Escape:
-                e.Handled = CancelTradeDrag() || ClearMeasure(); // przerywa rysowanie albo usuwa pomiar linijki
+                e.Handled = CancelPlacement() || CancelTradeDrag() || ClearMeasure(); // przerywa rysowanie albo usuwa pomiar linijki
                 break;
             case Key.Enter:
                 e.Handled = PinMeasure(); // pomiar linijki zostaje na wykresie

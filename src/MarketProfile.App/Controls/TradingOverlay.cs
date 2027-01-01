@@ -32,6 +32,15 @@ public interface ITradingChartCommands
     /// <summary>Nowe zlecenie na cenie, z ilością oraz SL / TP z panelu.</summary>
     TradingResult PlaceAt(OrderSide side, OrderType type, decimal price);
 
+    /// <summary>Strona zlecenia oczekującego, którego cenę użytkownik właśnie wskazuje myszą; null – nic nie jest wstawiane.</summary>
+    OrderSide? PlacingSide { get; }
+
+    /// <summary>SL i TP z panelu dla nowego zlecenia (podgląd przy myszy).</summary>
+    Bracket OrderBracket { get; }
+
+    /// <summary>Koniec wskazywania ceny: zlecenie wstawione albo rezygnacja.</summary>
+    void StopPlacing();
+
     TradingResult MoveLine(TradeLineRef line, decimal price, int? quantity = null);
 
     /// <summary>Usuwa zlecenie albo poziom; dla pozycji – zamyka ją po rynku.</summary>
@@ -56,7 +65,10 @@ public interface ITradingChartCommands
 }
 
 /// <summary>Stan handlu do narysowania na wykresie.</summary>
-public sealed record TradingOverlay(TradingSnapshot View, bool InCurrency, TimeZoneInfo Zone, ITradingChartCommands Commands);
+public sealed record TradingOverlay(TradingSnapshot View, bool InCurrency, bool HideHistory, TimeZoneInfo Zone, ITradingChartCommands Commands);
+
+/// <summary>Transakcja z dziennika wyróżniona na wykresie, niezależnie od stanu konta.</summary>
+public sealed record TradeMark(ClosedTrade Trade, TimeZoneInfo Zone);
 
 /// <summary>Zapis liczb w module handlu: kropka dziesiętna, twarda spacja między tysiącami, prawdziwy minus.</summary>
 public static class TradeText

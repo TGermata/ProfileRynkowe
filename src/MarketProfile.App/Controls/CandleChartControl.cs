@@ -260,6 +260,14 @@ public sealed class CandleChartControl : FrameworkElement
         InvalidateVisual();
     }
 
+    /// <summary>Przewija do najnowszej świecy i przywraca automatyczną skalę; szerokość świec zostaje (np. po zmianie czasu symulacji).</summary>
+    public void ShowLatest()
+    {
+        _pinned = true;
+        _manualScale = false;
+        InvalidateVisual();
+    }
+
     /// <summary>Szersze świece (mniej świec na ekranie).</summary>
     public void ZoomIn() => ZoomHorizontal(ZoomStep, PlotRight);
 
@@ -284,6 +292,10 @@ public sealed class CandleChartControl : FrameworkElement
             _pinned = true;
             _manualScale = false;
             _fitPending = true;
+        }
+        else if (newBars![^1].Time < oldBars![^1].Time)
+        {
+            ShowLatest(); // cofnięta symulacja – miejsca, na które patrzył widok, może już nie być
         }
     }
 

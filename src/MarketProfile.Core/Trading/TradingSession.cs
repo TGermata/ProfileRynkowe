@@ -21,6 +21,7 @@ public sealed class TradingSession
     private TradingState _state;
     private DateTimeOffset? _time;        // czas konta: ostatnie zdarzenie rynku albo zegar symulacji
     private DateTimeOffset? _marketTime;  // czas ostatnich przetworzonych danych rynku
+    private DateTimeOffset? _commandTime; // czas realizacji z polecenia (w jego trakcie); null – realizują dane rynku
     private DateTimeOffset? _skipThrough; // dane do tej chwili są już rozliczone (ponowne wczytanie symulacji)
     private decimal? _lastPrice;
     private long _version;                // rośnie przy każdej zmianie dziennika (zapis sesji)
@@ -350,6 +351,31 @@ public sealed class TradingSession
     // Realizacja
     // =====================================================================
 
+    private DateTimeOffset FillTime => _commandTime ?? _marketTime!.Value;
+
+    /// <summary>
+    /// Zlecenie rynkowe z polecenia: od razu po ostatniej cenie, czyli tej z ekranu, z poślizgiem. Czekanie na następne dane dawałoby
+    /// w minucie bez ticków wejście do minuty później, po cenie otwarcia świecy, która już minęła.
+    /// </summary>
+    private void FillNow(int orderId, List<TradingFill> fills)
+    {
+        if (Find(orderId) is not { } order || _lastPrice is not { } last)
+        {
+            return;
+        }
+
+        // Ostatnie dane były przed kliknięciem – czas transakcji jest zawsze po nich, choćby o milisekundę.
+        _commandTime = _marketTime is { } market && _time!.Value <= market ? market.AddMilliseconds(1) : _time!.Value;
+        try
+        {
+            Fill(order, last + order.Sign * _rules.Slippage, false, fills);
+        }
+        finally
+        {
+            _commandTime = null;
+        }
+    }
+
     private void Fill(TradingOrder order, decimal price, bool uncertain, List<TradingFill> fills)
     {
         if (order.Role == OrderRole.Entry)
@@ -377,7 +403,7 @@ public sealed class TradingSession
             Number = _state.Trades.Count + _state.Positions.Count + 1,
             Quantity = order.Sign * order.Quantity,
             EntryPrice = price,
-            OpenedAt = _marketTime!.Value,
+            OpenedAt = FillTime,
             Origin = order.Origin,
             EntryQuantity = order.Quantity,
             Commission = commission,
@@ -455,7 +481,7 @@ public sealed class TradingSession
 
     private void Complete(TradingOrder order, int positionId, int quantity, decimal price, bool uncertain, List<TradingFill> fills, TradingState state)
     {
-        var fill = new TradingFill(order.Id, positionId, order.Side, order.Role, quantity, price, _marketTime!.Value, quantity * _rules.Commission, uncertain);
+        var fill = new TradingFill(order.Id, positionId, order.Side, order.Role, quantity, price, FillTime, quantity * _rules.Commission, uncertain);
         fills.Add(fill);
         Commit($"FILL {order.Id}", state with { Fills = state.Fills.Add(fill) });
     }
@@ -479,7 +505,7 @@ public sealed class TradingSession
         Direction = direction,
         Quantity = p.EntryQuantity,
         OpenedAt = p.OpenedAt,
-        ClosedAt = _marketTime!.Value,
+        ClosedAt = FillTime > p.OpenedAt ? FillTime : p.OpenedAt, // tick z tą samą chwilą co kliknięcie
         EntryPrice = p.EntryPrice,
         ExitPrice = p.ExitNotional / p.ExitQuantity,
         Points = p.RealizedPoints,
@@ -518,6 +544,8 @@ public sealed class TradingSession
     public TradingResult Place(OrderSide side, OrderType type, int quantity, decimal? price = null, Bracket? bracket = null,
         OrderOrigin origin = OrderOrigin.Manual)
     {
+        List<TradingFill> fills = [];
+        int id;
         lock (_sync)
         {
             if (_lastPrice is not { } last || _time is not { } time)
@@ -568,47 +596,73 @@ public sealed class TradingSession
             }
 
             Commit($"PLACE {order.Id}", _state with { Orders = _state.Orders.Add(order), LastOrderId = order.Id });
-            return TradingResult.Success(order.Id);
+            id = order.Id;
+            if (type == OrderType.Market)
+            {
+                FillNow(id, fills);
+            }
         }
+
+        Raise(fills);
+        return TradingResult.Success(id);
     }
 
     /// <summary>Zamknięcie po rynku całości albo części pozycji.</summary>
     public TradingResult ClosePosition(int positionId, int? quantity = null, OrderOrigin origin = OrderOrigin.Manual)
     {
+        List<TradingFill> fills = [];
+        TradingResult result;
         lock (_sync)
         {
-            if (Position(positionId) is not { } position)
-            {
-                return TradingResult.Fail("Pozycja jest już zamknięta");
-            }
-
-            var waiting = _state.Orders.Where(o => o.Role == OrderRole.Close && o.Group == positionId).Sum(o => o.Quantity);
-            var size = Math.Min(quantity ?? position.Size, position.Size - waiting);
-            if (size <= 0)
-            {
-                return TradingResult.Fail(waiting > 0 ? "Zamknięcie już czeka na realizację" : "Ilość musi być większa od 0");
-            }
-
-            var order = CloseOrder(_state.LastOrderId + 1, position, size, origin);
-            Commit($"CLOSE {order.Id}", _state with { Orders = _state.Orders.Add(order), LastOrderId = order.Id });
-            return TradingResult.Success(order.Id);
+            result = Close(positionId, quantity, origin, fills);
         }
+
+        Raise(fills);
+        return result;
+    }
+
+    private TradingResult Close(int positionId, int? quantity, OrderOrigin origin, List<TradingFill> fills)
+    {
+        if (Position(positionId) is not { } position)
+        {
+            return TradingResult.Fail("Pozycja jest już zamknięta");
+        }
+
+        if (_lastPrice is null || _time is null)
+        {
+            return TradingResult.Fail("Brak ceny – uruchom symulację");
+        }
+
+        // Czekające zamknięcia mogą być tylko w sesji zapisanej przed natychmiastową realizacją.
+        var waiting = _state.Orders.Where(o => o.Role == OrderRole.Close && o.Group == positionId).Sum(o => o.Quantity);
+        var size = Math.Min(quantity ?? position.Size, position.Size - waiting);
+        if (size <= 0)
+        {
+            return TradingResult.Fail(waiting > 0 ? "Zamknięcie już czeka na realizację" : "Ilość musi być większa od 0");
+        }
+
+        var order = CloseOrder(_state.LastOrderId + 1, position, size, origin);
+        Commit($"CLOSE {order.Id}", _state with { Orders = _state.Orders.Add(order), LastOrderId = order.Id });
+        FillNow(order.Id, fills);
+        return TradingResult.Success(order.Id);
     }
 
     /// <summary>Zamyka po rynku wszystkie otwarte pozycje.</summary>
     public TradingResult CloseAll(OrderOrigin origin = OrderOrigin.Manual)
     {
+        List<TradingFill> fills = [];
+        var result = TradingResult.Fail("Brak otwartej pozycji");
         lock (_sync)
         {
-            var result = TradingResult.Fail("Brak otwartej pozycji");
             foreach (var position in _state.Positions)
             {
-                var one = ClosePosition(position.Id, null, origin);
+                var one = Close(position.Id, null, origin, fills);
                 result = result.Ok ? result : one;
             }
-
-            return result;
         }
+
+        Raise(fills);
+        return result;
     }
 
     private TradingOrder CloseOrder(int id, TradingPosition position, int quantity, OrderOrigin origin) => new()
@@ -631,15 +685,19 @@ public sealed class TradingSession
         List<TradingFill> fills = [];
         lock (_sync)
         {
-            if (_state.Positions.Count == 0 || _lastPrice is not { } last || _marketTime is null)
+            if (_state.Positions.Count == 0 || _lastPrice is null || _time is null)
             {
                 return TradingResult.Fail("Brak pozycji albo ceny");
             }
 
-            CloseAll(); // części, które jeszcze nie czekają na zamknięcie
-            foreach (var order in _state.Orders.Where(o => o.Role == OrderRole.Close).ToList())
+            foreach (var order in _state.Orders.Where(o => o.Role == OrderRole.Close))
             {
-                Fill(order, last + order.Sign * _rules.Slippage, false, fills);
+                FillNow(order.Id, fills); // czekające z dawniej zapisanej sesji
+            }
+
+            foreach (var position in _state.Positions)
+            {
+                Close(position.Id, null, OrderOrigin.Manual, fills);
             }
         }
 
@@ -650,6 +708,8 @@ public sealed class TradingSession
     /// <summary>Odwraca pozycję: zamyka ją i otwiera nową, tak samo dużą, po drugiej stronie.</summary>
     public TradingResult Reverse(int positionId, Bracket? bracket = null, OrderOrigin origin = OrderOrigin.Manual)
     {
+        List<TradingFill> fills = [];
+        int id;
         lock (_sync)
         {
             if (Position(positionId) is not { } position || _lastPrice is not { } last)
@@ -673,8 +733,13 @@ public sealed class TradingSession
             }
 
             Commit($"REVERSE {positionId}", _state with { Orders = _state.Orders.Add(close).Add(entry), LastOrderId = entry.Id });
-            return TradingResult.Success(entry.Id);
+            id = entry.Id;
+            FillNow(close.Id, fills);
+            FillNow(id, fills);
         }
+
+        Raise(fills);
+        return TradingResult.Success(id);
     }
 
     /// <summary>Zmienia cenę i / albo ilość zlecenia. SL i TP podane jako ceny przesuwają się razem z wejściem.</summary>

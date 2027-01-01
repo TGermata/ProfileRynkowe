@@ -102,8 +102,8 @@ public sealed class TradingStoreTests : IDisposable
         Assert.Equal(2, Count("SELECT COUNT(*) FROM trading_events WHERE undone_at IS NULL"));
         Assert.Equal(0, Count("SELECT COUNT(*) FROM trades WHERE undone_at IS NULL"));
 
-        account.Session.ClosePosition(1);
         Ticks(account.Session, 2, 5995m);
+        Assert.True(account.Session.ClosePosition(1).Ok);
         account.Save("ES", withTime: true);
         var restored = Reopen();
         Assert.Equal(Dump(account.Session), Dump(restored.Session));
@@ -125,14 +125,15 @@ public sealed class TradingStoreTests : IDisposable
         Assert.False(account.Save("ES", withTime: false));
         Assert.True(account.Save("ES", withTime: true));
         Assert.Equal(T0.AddSeconds(30), Reopen().Session.Time);
-        Assert.Equal(1, Count("SELECT COUNT(*) FROM trading_events"));
+        Assert.Equal(2, Count("SELECT COUNT(*) FROM trading_events")); // zlecenie i realizacja
 
         // Po wczytaniu dopisujemy dalej, bez powtarzania wpisów.
         var restored = Reopen();
         restored.Session.ResumeAt(T0.AddSeconds(30));
         Ticks(restored.Session, 31, 6001m);
+        Assert.True(restored.Session.ClosePosition(1).Ok);
         restored.Save("ES", withTime: true);
-        Assert.Equal(2, Count("SELECT COUNT(*) FROM trading_events WHERE undone_at IS NULL"));
+        Assert.Equal(4, Count("SELECT COUNT(*) FROM trading_events WHERE undone_at IS NULL"));
         Assert.Equal(Dump(restored.Session), Dump(Reopen().Session));
     }
 
